@@ -9,12 +9,15 @@ import re
 import stat
 import unicodedata
 
+from .report_v2 import EventCollector
+
 
 SMALL_LIMIT = 1024 * 1024
 RECORD_LIMIT = 10 * SMALL_LIMIT
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 SPLITS = ("train", "validation", "test")
+MANIFEST_V2 = "insuredatagate.manifest.v2"
 
 
 def _unicode_valid(value):
@@ -178,8 +181,56 @@ def _normalize_input(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
-def verify(manifest_path: Path) -> dict:
+def verify(manifest_path: Path, *, contract_path: Path | None = None,
+           expected_contract_sha256: str | None = None) -> dict:
     """Return a deterministic, redacted report; never modify dataset files."""
+    explicit_v2 = contract_path is not None or expected_contract_sha256 is not None
+    raw = None
+    manifest = None
+    error = None
+    try:
+        manifest_path = Path(manifest_path)
+        if explicit_v2 and not _local_v2_path(manifest_path):
+            raise ValueError("Local path required")
+        raw = safe_read(manifest_path, SMALL_LIMIT)
+        manifest = strict_json(raw)
+    except (ValueError, TypeError):
+        error = "FILE_READ" if raw is None else "INVALID_JSON"
+    if explicit_v2 or (type(manifest) is dict and manifest.get("schema_version") == MANIFEST_V2):
+        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256)[0]
+    return _verify_loaded(manifest_path, raw, manifest, error)
+
+
+def _local_v2_path(path):
+    if os.name != "nt":
+        return True
+    return not str(path.absolute()).startswith(("\\\\", "//"))
+
+
+def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256):
+    events = EventCollector()
+    if error:
+        events.add("integrity", error, "manifest")
+        events.incomplete("integrity", "checks.integrity")
+    elif type(manifest) is not dict or manifest.get("schema_version") != MANIFEST_V2:
+        events.add("integrity", "V2_MANIFEST_REQUIRED", "manifest")
+    elif contract_path is not None and expected_contract_sha256 is not None:
+        core = _verify_loaded(manifest_path, raw, manifest, None, v2=True)
+        for issue in core["issues"]:
+            if issue["code"] == "CHECK_NOT_RUN":
+                events.incomplete("integrity", issue["location"])
+            else:
+                events.add("integrity", issue["code"], issue["location"])
+    if contract_path is None or expected_contract_sha256 is None:
+        events.add("contract", "CONTRACT_REQUIRED", "contract")
+    elif type(expected_contract_sha256) is not str or SHA256.fullmatch(expected_contract_sha256) is None:
+        events.add("contract", "CONTRACT_PIN_INVALID", "contract")
+    events.incomplete("contract", "checks.contract")
+    events.incomplete("pii", "checks.pii")
+    return events.report(), None
+
+
+def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False):
     report = {
         "schema_version": "insuredatagate.report.v1",
         "status": "BLOCK",
@@ -200,16 +251,11 @@ def verify(manifest_path: Path) -> dict:
         report["status"] = "BLOCK" if report["issues"] else "PASS"
         return report
 
-    try:
-        manifest_path = Path(manifest_path)
-        raw = safe_read(manifest_path, SMALL_LIMIT)
-    except (ValueError, TypeError):
+    if raw is None:
         issue("FILE_READ", "manifest", "Manifest cannot be safely read within its size limit.")
         return finish()
     report["manifest_sha256"] = hashlib.sha256(raw).hexdigest()
-    try:
-        manifest = strict_json(raw)
-    except ValueError:
+    if error:
         issue("INVALID_JSON", "manifest", "Manifest must be strict UTF-8 JSON.")
         return finish()
     if type(manifest) is dict:
@@ -217,10 +263,12 @@ def verify(manifest_path: Path) -> dict:
             report["dataset_id"] = manifest["dataset_id"]
         if _text(manifest.get("version")):
             report["version"] = manifest["version"]
-    if not _keys(manifest, "schema_version dataset_id version synthetic sources cases gold"):
+    extension = " columns" if v2 else ""
+    version = MANIFEST_V2 if v2 else "insuredatagate.manifest.v1"
+    if not _keys(manifest, "schema_version dataset_id version synthetic sources cases gold" + extension):
         issue("SCHEMA", "manifest", "Manifest fields must match schema v1 exactly.")
         return finish()
-    if (manifest["schema_version"] != "insuredatagate.manifest.v1"
+    if (manifest["schema_version"] != version
             or not _id(manifest["dataset_id"]) or not _text(manifest["version"])
             or manifest["synthetic"] is not True):
         issue("SCHEMA", "manifest", "Manifest requires valid metadata and synthetic true.")
@@ -318,9 +366,10 @@ def verify(manifest_path: Path) -> dict:
     creators_by_case = {}
     groups = {}
     inputs = {}
+    extension = " attributes" if v2 else ""
     for index, case in records.get("cases", []):
         location = f"cases[{index}]"
-        if not _keys(case, "case_id group_id split source_ids input created_by"):
+        if not _keys(case, "case_id group_id split source_ids input created_by" + extension):
             cases_complete = False
             issue("SCHEMA", location, "Case fields must match schema v1 exactly.")
             continue
@@ -356,7 +405,7 @@ def verify(manifest_path: Path) -> dict:
     gold_ids = set()
     for index, gold in records.get("gold", []):
         location = f"gold[{index}]"
-        if not _keys(gold, "case_id expected review_status reviewed_by"):
+        if not _keys(gold, "case_id expected review_status reviewed_by" + extension):
             gold_complete = False
             issue("SCHEMA", location, "Gold fields must match schema v1 exactly.")
             continue
