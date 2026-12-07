@@ -26,12 +26,13 @@ public partial class ReviewWindow : Window
     private string? reportJson;
     private string? verdict;
     private string? snapshot;
-    private string? manifestHash;
-    private string? liveManifest;
     private string? captionIdentity;
+    private string? contractPath;
+    private ExportInput? liveExport;
     private ICollectionView? findings;
     private int findingTotal;
-    private bool unsaved, exporting;
+    private int inspectionGeneration;
+    private bool unsaved, exporting, v2Report;
 
     public ReviewWindow()
     {
@@ -42,13 +43,59 @@ public partial class ReviewWindow : Window
     private async void OnOpenManifest(object sender, RoutedEventArgs e) => await PickManifest();
     private void OnOpenReport(object sender, RoutedEventArgs e) => PickReport();
     private void OnSaveReport(object sender, RoutedEventArgs e) => SaveReport();
-    private void OnCancel(object sender, RoutedEventArgs e) => inspection?.Cancel();
+    private void OnCancel(object sender, RoutedEventArgs e) => CancelInspection();
+
+    private void OnSelectContract(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy) return;
+        var dialog = new OpenFileDialog { Title = "검토한 계약 파일 선택", Filter = "JSON 계약 (*.json)|*.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        if (!IsLocalFixedPath(dialog.FileName))
+        {
+            Status.Text = "로컬 고정 드라이브에서 계약 파일을 선택하세요.";
+            return;
+        }
+        contractPath = dialog.FileName;
+        ContractChanged();
+    }
+
+    private void OnClearContract(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy) return;
+        contractPath = null;
+        if (ContractShaInput.Text.Length == 0) ContractChanged();
+        else ContractShaInput.Clear();
+    }
+
+    private void OnContractHashChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded) ContractChanged();
+    }
+
+    private ContractInput SelectedContract() => new(contractPath,
+        ContractShaInput.Text.Length == 0 ? null : ContractShaInput.Text);
+
+    private void ContractChanged()
+    {
+        inspectionGeneration++;
+        liveExport = null;
+        ContractSelection.Text = contractPath is null ? "계약 미선택"
+            : InspectionReportV2.IsHash(ContractShaInput.Text) ? "계약과 기대 해시 입력됨" : "기대 해시 필요";
+        if (verdict is not null) ExportState.Text = "계약 변경 · 재검사 필요";
+        SetBusy(IsBusy);
+    }
+
+    private void CancelInspection()
+    {
+        inspectionGeneration++;
+        inspection?.Cancel();
+    }
 
     private async void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && inspection is not null)
         {
-            inspection.Cancel();
+            CancelInspection();
             e.Handled = true;
         }
         else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.O)
@@ -78,7 +125,7 @@ public partial class ReviewWindow : Window
         if (exporting) e.Cancel = true;
         else if (inspection is not null)
         {
-            inspection.Cancel();
+            CancelInspection();
             e.Cancel = true;
         }
         else e.Cancel = !CanDiscard();
@@ -114,16 +161,24 @@ public partial class ReviewWindow : Window
     private async Task CheckManifest(string path)
     {
         if (!CanDiscard()) return;
+        var contract = SelectedContract();
         ClearResult();
+        if (contract.Requested && !IsLocalFixedPath(path))
+        {
+            Status.Text = "로컬 고정 드라이브에서 매니페스트를 선택하세요.";
+            return;
+        }
+        int generation = inspectionGeneration;
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         inspection = cancel;
         SetBusy(true);
         Status.Text = "매니페스트 검사 중…";
-        Summary.Text = Path.GetFileName(path);
         try
         {
-            var json = await RunChecker(path, cancel.Token);
-            ShowReport(json, path, isSaved: false);
+            var check = await RunChecker(path, contract, cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if (generation == inspectionGeneration)
+                ShowReport(check.Json, path, isSaved: false, check.ExitCode, contract);
         }
         catch (OperationCanceledException) { Status.Text = "검사가 중단됐습니다. 다시 검사하려면 매니페스트를 여세요."; }
         catch (Exception error) when (error is IOException or JsonException or InvalidDataException or Win32Exception or DecoderFallbackException)
@@ -150,9 +205,31 @@ public partial class ReviewWindow : Window
         return Process.Start(start) ?? throw new IOException("Could not start the checker.");
     }
 
-    private static async Task<string> RunChecker(string manifest, CancellationToken token)
+    private static string[] CheckerArguments(string manifest, ContractInput contract, params string[] command)
     {
-        using var process = StartChecker("check", "--json", "--", manifest);
+        var arguments = new List<string>(command);
+        if (contract.Path is not null) arguments.AddRange(["--contract", contract.Path]);
+        if (contract.ExpectedSha256 is not null) arguments.AddRange(["--contract-sha256", contract.ExpectedSha256]);
+        return [..arguments, "--", manifest];
+    }
+
+    private static bool IsLocalFixedPath(string path)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(path);
+            return Path.IsPathFullyQualified(path) && root is { Length: 3 } && char.IsAsciiLetter(root[0]) &&
+                root[1] == ':' && root[2] is '\\' or '/' && new DriveInfo(root).DriveType == DriveType.Fixed;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<CheckerResult> RunChecker(string manifest, ContractInput contract, CancellationToken token)
+    {
+        using var process = StartChecker(CheckerArguments(manifest, contract, "check", "--json"));
         try
         {
             var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
@@ -167,7 +244,7 @@ public partial class ReviewWindow : Window
             await process.WaitForExitAsync(token);
             await errors;
             if (process.ExitCode is not (0 or 1)) throw new IOException("Checker failed.");
-            return result.ToString();
+            return new CheckerResult(result.ToString(), process.ExitCode);
         }
         finally
         {
@@ -190,7 +267,7 @@ public partial class ReviewWindow : Window
             using var stream = File.OpenRead(dialog.FileName);
             if (stream.Length > ReportLimit) throw new InvalidDataException("Report too large.");
             using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: false);
-            ShowReport(reader.ReadToEnd(), Path.GetFileName(dialog.FileName), isSaved: true);
+            ShowReport(reader.ReadToEnd(), dialog.FileName, isSaved: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or DecoderFallbackException)
         {
@@ -207,6 +284,11 @@ public partial class ReviewWindow : Window
             AddExtension = true, DefaultExt = ".json", OverwritePrompt = false
         };
         if (dialog.ShowDialog(this) != true) return;
+        if (v2Report && !IsLocalFixedPath(dialog.FileName))
+        {
+            Status.Text = "로컬 고정 드라이브에 보고서를 저장하세요.";
+            return;
+        }
         string temporary = Path.Combine(Path.GetDirectoryName(dialog.FileName)!, $".inspection-{Guid.NewGuid():N}.tmp");
         bool created = false;
         try
@@ -220,7 +302,8 @@ public partial class ReviewWindow : Window
             File.Move(temporary, dialog.FileName, overwrite: false);
             created = false;
             unsaved = false;
-            Status.Text = $"{verdict} · 보고서 저장 완료 · {Path.GetFileName(dialog.FileName)}";
+            Status.Text = v2Report ? $"{verdict} · 보고서 저장 완료" :
+                $"{verdict} · 보고서 저장 완료 · {Path.GetFileName(dialog.FileName)}";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -239,36 +322,44 @@ public partial class ReviewWindow : Window
 
     private async void OnExport(object sender, RoutedEventArgs e)
     {
-        if (IsBusy || verdict != "PASS" || liveManifest is not { } manifest || manifestHash is not { } hash) return;
+        if (IsBusy || liveExport is not { } current) return;
         var dialog = new SaveFileDialog
         {
             Title = "모델 입력 JSONL 저장", Filter = "모델 입력 (*.jsonl)|*.jsonl",
             AddExtension = true, DefaultExt = ".jsonl", OverwritePrompt = false
         };
         if (dialog.ShowDialog(this) != true) return;
+        if (current.Contract.Requested && !IsLocalFixedPath(dialog.FileName))
+        {
+            InvalidateExport();
+            Status.Text = "로컬 고정 드라이브에 모델 입력을 저장하세요.";
+            return;
+        }
         exporting = true;
         SetBusy(true);
         ExportState.Text = "재검사 중…";
         Status.Text = "파일을 다시 검사해 모델 입력을 내보내는 중입니다.";
         try
         {
-            using var process = StartChecker("export-inputs", "--expected-manifest-sha256", hash, "--output", dialog.FileName, "--", manifest);
+            using var process = StartChecker(CheckerArguments(current.Manifest, current.Contract,
+                "export-inputs", "--expected-manifest-sha256", current.ManifestSha256, "--output", dialog.FileName));
             await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(Stream.Null),
                 process.StandardError.BaseStream.CopyToAsync(Stream.Null), process.WaitForExitAsync());
             switch (process.ExitCode)
             {
                 case 0:
                     ExportState.Text = "저장 완료";
-                    Status.Text = $"모델 입력 저장 완료 · {Path.GetFileName(dialog.FileName)}";
+                    Status.Text = v2Report ? "모델 입력 저장 완료" : $"모델 입력 저장 완료 · {Path.GetFileName(dialog.FileName)}";
                     break;
                 case 1:
-                    liveManifest = null;
+                    InvalidateExport();
                     ValidationState.Text = "이전 PASS · 재검사 필요";
                     ExportState.Text = "내보내기 차단";
                     Title = $"InsureDataGate — 재검사 필요 · {captionIdentity}";
                     Status.Text = "현재 파일이 검사 당시와 다릅니다. 매니페스트를 다시 검사하세요.";
                     break;
                 case 2:
+                    if (v2Report) InvalidateExport();
                     ExportState.Text = "다른 경로 필요";
                     Status.Text = "모델 입력을 저장하지 못했습니다. 기존 파일은 보존했습니다. 새 경로를 선택하세요.";
                     break;
@@ -278,6 +369,7 @@ public partial class ReviewWindow : Window
         }
         catch (Exception error) when (error is IOException or Win32Exception)
         {
+            if (v2Report) InvalidateExport();
             ExportState.Text = "저장 실패";
             Status.Text = "내보내기 결과를 확인하지 못했습니다. 파일 경로를 확인하세요.";
         }
@@ -290,16 +382,19 @@ public partial class ReviewWindow : Window
 
     private void ClearResult()
     {
+        inspectionGeneration++;
         reportJson = null;
         verdict = null;
-        snapshot = manifestHash = liveManifest = null;
+        snapshot = null;
+        liveExport = null;
         captionIdentity = null;
         Title = Caption;
-        unsaved = false;
+        unsaved = v2Report = false;
         SaveButton.IsEnabled = false;
         ExportButton.IsEnabled = false;
         findings = null;
         findingTotal = 0;
+        FilesTab.Visibility = Visibility.Visible;
         Files.ItemsSource = Issues.ItemsSource = null;
         FindingSearch.Text = "";
         FindingSearch.IsEnabled = false;
@@ -311,8 +406,15 @@ public partial class ReviewWindow : Window
         Details.Text = EmptyDetails;
     }
 
-    private void ShowReport(string json, string path, bool isSaved)
+    private void ShowReport(string json, string path, bool isSaved, int exitCode = -1, ContractInput? contract = null)
     {
+        string version = ReportVersion(json);
+        if (version == InspectionReportV2.SchemaVersion)
+        {
+            ShowV2Report(InspectionReportV2.Parse(json, live: !isSaved), path, isSaved, exitCode, contract);
+            return;
+        }
+        if (contract?.Requested == true) throw new InvalidDataException("Expected a v2 report.");
         var report = JsonSerializer.Deserialize<InspectionReport>(json, ReportOptions);
         if (report?.SchemaVersion != "insuredatagate.report.v1" || report.Status is not ("PASS" or "BLOCK") ||
             report.Issues is null || report.Files is null ||
@@ -321,8 +423,8 @@ public partial class ReviewWindow : Window
             throw new InvalidDataException("Invalid report schema.");
         reportJson = json;
         verdict = report.Status;
-        liveManifest = isSaved ? null : path;
-        manifestHash = report.ManifestSha256;
+        if (!isSaved && exitCode == 0 && verdict == "PASS" && report.ManifestSha256 is { } hash)
+            liveExport = new ExportInput(path, hash, new ContractInput(null, null));
         unsaved = !isSaved;
         var origin = isSaved ? "저장 보고서" : "로컬 매니페스트";
         var title = Path.GetFileName(path);
@@ -331,23 +433,89 @@ public partial class ReviewWindow : Window
         Title = $"InsureDataGate — {(isSaved ? "보관된 " : "")}{verdict} · {captionIdentity}";
         Status.Text = $"{verdict} · 검사 항목 {report.Issues.Length:N0}개 · {(isSaved ? "저장 보고서 · 과거 결과" : "미저장")}";
         Summary.Text = $"{identity} · {title}";
-        snapshot = $"{identity}\n{origin}  {title}\n\n매니페스트 SHA-256\n{manifestHash ?? "확인 불가"}";
+        snapshot = $"{identity}\n{origin}  {title}\n\n매니페스트 SHA-256\n{report.ManifestSha256 ?? "확인 불가"}";
         ValidationState.Text = isSaved ? $"보관된 {verdict}" : verdict;
         var reviewCount = report.Issues.Count(issue => issue.RequiresReview);
         HumanState.Text = reviewCount == 0 ? "별도 확인" : $"선언 확인 {reviewCount:N0}건";
         ExportState.Text = isSaved ? "매니페스트 필요" : verdict == "PASS" ? "재검사 후 가능" : "차단";
-        findingTotal = report.Issues.Length;
-        findings = CollectionViewSource.GetDefaultView(report.Issues);
-        findings.Filter = item => item is Issue issue && MatchesSearch(issue);
-        Issues.ItemsSource = findings;
-        FindingSearch.IsEnabled = findingTotal > 0;
-        UpdateFindings();
+        ShowFindings(report.Issues);
         Files.ItemsSource = report.Files;
         ResultsTabs.SelectedIndex = findingTotal == 0 ? 1 : 0;
         var visible = ResultsTabs.SelectedIndex == 0 ? Issues : Files;
         if (visible.Items.Count > 0) visible.SelectedIndex = 0;
         UpdateDetails();
         SaveButton.IsEnabled = true;
+    }
+
+    private static string ReportVersion(string json)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 12 });
+        string? version = null;
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Invalid report schema.");
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            if (!property.NameEquals("schema_version")) continue;
+            if (version is not null || property.Value.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("Invalid report schema.");
+            version = property.Value.GetString();
+        }
+        return version ?? throw new InvalidDataException("Invalid report schema.");
+    }
+
+    private void ShowV2Report(InspectionReportV2 report, string path, bool isSaved, int exitCode, ContractInput? contract)
+    {
+        if (!isSaved && exitCode != (report.Status == "PASS" ? 0 : 1))
+            throw new InvalidDataException("Report verdict does not match the checker exit.");
+        if (!isSaved && report.Status == "PASS")
+        {
+            if (contract is not { Path: not null } || !report.CanExport(exitCode, contract.ExpectedSha256) ||
+                report.ManifestSha256 is not { } manifestSha256)
+                throw new InvalidDataException("Report does not match the active contract.");
+            liveExport = new ExportInput(path, manifestSha256, contract);
+        }
+
+        v2Report = true;
+        reportJson = report.ToArchiveJson();
+        verdict = report.Status;
+        unsaved = !isSaved;
+        captionIdentity = "v2 검사";
+        Title = $"InsureDataGate — {(isSaved ? "보관된 " : "")}{verdict} · {captionIdentity}";
+        int total = report.Events.Count + report.OmittedEvents;
+        Status.Text = $"{verdict} · 검사 항목 {total:N0}개 · {(isSaved ? "보관된 결과" : "미저장")}";
+        Summary.Text = $"무결성 {Gate("integrity")} · PII {Gate("pii")} · 데이터 계약 {Gate("contract")}";
+        if (report.OmittedEvents > 0) Summary.Text += $" · 상세 생략 {report.OmittedEvents:N0}건";
+        snapshot = Summary.Text;
+        ValidationState.Text = isSaved ? $"보관된 {verdict}" : verdict;
+        HumanState.Text = "별도 확인";
+        ExportState.Text = isSaved ? "매니페스트 필요" : liveExport is null ? "차단" : "재검사 후 가능";
+        ResultsTabs.SelectedIndex = 0;
+        FilesTab.Visibility = Visibility.Collapsed;
+        ShowFindings(report.Events.Select(item => new Issue(item.Code, item.Location, EventDetails(item), item.Severity)).ToArray());
+        if (Issues.Items.Count > 0) Issues.SelectedIndex = 0;
+        UpdateDetails();
+        SaveButton.IsEnabled = true;
+
+        string Gate(string name)
+        {
+            var check = report.Checks[name];
+            return check.CoverageComplete ? check.Status : $"{check.Status} (미완료)";
+        }
+    }
+
+    private static string EventDetails(InspectionReportV2.Finding item) => item.Metrics is { } metrics
+        ? $"{item.Summary}\n기준 NULL {metrics.BaselineNulls:N0} / {metrics.BaselineRows:N0}\n" +
+            $"후보 NULL {metrics.CandidateNulls:N0} / {metrics.CandidateRows:N0}"
+        : item.Summary;
+
+    private void ShowFindings(Issue[] issues)
+    {
+        findingTotal = issues.Length;
+        findings = CollectionViewSource.GetDefaultView(issues);
+        findings.Filter = item => item is Issue issue && MatchesSearch(issue);
+        Issues.ItemsSource = findings;
+        FindingSearch.IsEnabled = findingTotal > 0;
+        UpdateFindings();
     }
 
     private bool MatchesSearch(Issue issue)
@@ -404,18 +572,39 @@ public partial class ReviewWindow : Window
     private void SetBusy(bool busy)
     {
         OpenManifestButton.IsEnabled = OpenReportButton.IsEnabled = !busy;
+        ContractButton.IsEnabled = ContractShaInput.IsEnabled = !busy;
+        ClearContractButton.IsEnabled = !busy && SelectedContract().Requested;
         SaveButton.IsEnabled = !busy && reportJson is not null;
-        ExportButton.IsEnabled = !busy && verdict == "PASS" && liveManifest is not null && manifestHash is not null;
+        ExportButton.IsEnabled = !busy && liveExport is not null;
         CancelButton.IsEnabled = inspection is not null;
         CancelButton.Visibility = inspection is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void InvalidateExport()
+    {
+        liveExport = null;
+        ExportButton.IsEnabled = false;
+    }
+
+    private sealed record ContractInput(string? Path, string? ExpectedSha256)
+    {
+        public bool Requested => Path is not null || ExpectedSha256 is not null;
+    }
+
+    private sealed record CheckerResult(string Json, int ExitCode);
+    private sealed record ExportInput(string Manifest, string ManifestSha256, ContractInput Contract);
+
     private sealed record InspectionReport(string SchemaVersion, string Status, string? DatasetId,
         string? Version, string? ManifestSha256, Issue[] Issues, CheckedFile[] Files);
-    private sealed record Issue(string Code, string Location, string Message)
+    private sealed record Issue(string Code, string Location, string Message, string? Severity = null)
     {
         public bool RequiresReview => Code is "SOURCE_APPROVAL" or "GOLD_APPROVAL" or "SELF_REVIEW";
-        public string Kind => RequiresReview ? "선언 확인" : Code == "CHECK_NOT_RUN" ? "미실행" : "실패";
+        public string Kind => Severity switch
+        {
+            "INFO" => "정보",
+            "WARN" => "경고",
+            _ => RequiresReview ? "선언 확인" : Code == "CHECK_NOT_RUN" ? "미실행" : "실패",
+        };
     }
     private sealed record CheckedFile(string Path, string Sha256, long Bytes);
 }

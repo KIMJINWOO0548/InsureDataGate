@@ -52,6 +52,17 @@
         <ComboBoxItem Content="150%"/>
       </ComboBox>
     </WrapPanel>
+    <WrapPanel DockPanel.Dock="Top" Margin="16,0,10,3" KeyboardNavigation.TabNavigation="Local">
+      <Button x:Name="ContractButton" Click="OnSelectContract" Content="계약 파일 선택"/>
+      <Button x:Name="ClearContractButton" Click="OnClearContract" Content="계약 해제" IsEnabled="False"/>
+      <TextBlock x:Name="ContractSelection" Text="계약 미선택" VerticalAlignment="Center" Margin="2,0,12,4"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+        <Label Target="{Binding ElementName=ContractShaInput}" Content="기대 SHA-256" VerticalAlignment="Center"/>
+        <TextBox x:Name="ContractShaInput" AutomationProperties.Name="검토한 계약 파일의 기대 SHA-256"
+                 TextChanged="OnContractHashChanged" FontFamily="Consolas" Width="330" MaxLength="64"
+                 MinHeight="34" Padding="5,3" VerticalContentAlignment="Center" Margin="0,0,6,4"/>
+      </StackPanel>
+    </WrapPanel>
     <Border DockPanel.Dock="Top" Margin="16,0,16,8" Padding="12,7" Background="White" BorderBrush="#CADBDD" BorderThickness="1,3,1,1">
       <StackPanel>
         <TextBlock x:Name="Status" Text="검사할 매니페스트를 열거나 이 창에 놓으세요." FontWeight="SemiBold"
@@ -124,7 +135,7 @@
             </Grid>
           </DockPanel>
         </TabItem>
-        <TabItem Header="확인한 파일">
+        <TabItem x:Name="FilesTab" Header="확인한 파일">
           <DataGrid x:Name="Files" SelectionChanged="OnSelection" AutomationProperties.Name="확인한 파일 목록">
             <DataGrid.Columns>
               <DataGridTextColumn Header="파일" Binding="{Binding Path}" Width="*"/>

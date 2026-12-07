@@ -27,6 +27,14 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Independent contract and process tests
         run: python -m unittest discover -s tests -v
+      - name: Set up .NET 10 for the Windows report parser
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify the Windows v2 report parser
+        if: runner.os == 'Windows'
+        run: dotnet run --project tests/windows/ReportParserSmoke
       - name: Check the published fictional demo
         run: python -m insuredatagate check examples/insurance-demo/manifest.json --json
       - name: Compare the fictional release candidate
