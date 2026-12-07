@@ -46,17 +46,34 @@ def inspect(baseline, columns, cases):
 
 class DataContractTests(unittest.TestCase):
     def test_declared_changes_and_nullable_addition(self):
-        baseline = parse_contract(baseline_doc({
-            "c_removed": baseline_column(),
-            "b_changed": baseline_column(value_type="integer"),
-            "a_kept": baseline_column(),
-        }))
-        complete, report = inspect(baseline, {
-            "d_added": column(),
-            "a_kept": column(),
-            "b_changed": column("number"),
-            "e_required": column(nullable=False),
-        }, [{"attributes": {"a_kept": "A", "b_changed": 2, "d_added": None, "e_required": "E"}}])
+        baseline = parse_contract(
+            baseline_doc(
+                {
+                    "c_removed": baseline_column(),
+                    "b_changed": baseline_column(value_type="integer"),
+                    "a_kept": baseline_column(),
+                }
+            )
+        )
+        complete, report = inspect(
+            baseline,
+            {
+                "d_added": column(),
+                "a_kept": column(),
+                "b_changed": column("number"),
+                "e_required": column(nullable=False),
+            },
+            [
+                {
+                    "attributes": {
+                        "a_kept": "A",
+                        "b_changed": 2,
+                        "d_added": None,
+                        "e_required": "E",
+                    }
+                }
+            ],
+        )
 
         self.assertTrue(complete)
         self.assertEqual(report["status"], "BLOCK")
@@ -65,28 +82,50 @@ class DataContractTests(unittest.TestCase):
             for event in report["events"]
             if event["code"].startswith(("CONTRACT_COLUMN_", "CONTRACT_REQUIRED_"))
         }
-        self.assertEqual(changes, {
-            "CONTRACT_COLUMN_ADDED": ("INFO", "candidate.cases.columns[3]"),
-            "CONTRACT_COLUMN_CHANGED": ("FAIL", "candidate.cases.columns[2]"),
-            "CONTRACT_COLUMN_REMOVED": ("FAIL", "baseline.cases.columns[3]"),
-            "CONTRACT_REQUIRED_ADDED": ("FAIL", "candidate.cases.columns[4]"),
-        })
+        self.assertEqual(
+            changes,
+            {
+                "CONTRACT_COLUMN_ADDED": ("INFO", "candidate.cases.columns[3]"),
+                "CONTRACT_COLUMN_CHANGED": ("FAIL", "candidate.cases.columns[2]"),
+                "CONTRACT_COLUMN_REMOVED": ("FAIL", "baseline.cases.columns[3]"),
+                "CONTRACT_REQUIRED_ADDED": ("FAIL", "candidate.cases.columns[4]"),
+            },
+        )
 
     def test_reordered_declarations_and_nullable_addition_allow_pass(self):
-        baseline = parse_contract(baseline_doc({
-            "first": baseline_column(), "second": baseline_column(),
-        }))
-        complete, report = inspect(baseline, {
-            "third": column(), "second": column(), "first": column(),
-        }, [{"attributes": {"second": None, "third": "new", "first": "old"}}] * 30)
+        baseline = parse_contract(
+            baseline_doc(
+                {
+                    "first": baseline_column(),
+                    "second": baseline_column(),
+                }
+            )
+        )
+        complete, report = inspect(
+            baseline,
+            {
+                "third": column(),
+                "second": column(),
+                "first": column(),
+            },
+            [{"attributes": {"second": None, "third": "new", "first": "old"}}] * 30,
+        )
 
         self.assertTrue(complete)
         self.assertEqual(report["status"], "BLOCK")
-        self.assertEqual(report["counts"], {"CONTRACT_COLUMN_ADDED": 1, "CONTRACT_NULL_SPIKE": 1})
+        self.assertEqual(
+            report["counts"], {"CONTRACT_COLUMN_ADDED": 1, "CONTRACT_NULL_SPIKE": 1}
+        )
 
-        complete, report = inspect(baseline, {
-            "third": column(), "second": column(), "first": column(),
-        }, [{"attributes": {"second": "kept", "third": None, "first": "old"}}] * 30)
+        complete, report = inspect(
+            baseline,
+            {
+                "third": column(),
+                "second": column(),
+                "first": column(),
+            },
+            [{"attributes": {"second": "kept", "third": None, "first": "old"}}] * 30,
+        )
 
         self.assertTrue(complete)
         self.assertEqual(report["status"], "PASS")
@@ -94,11 +133,20 @@ class DataContractTests(unittest.TestCase):
 
     def test_null_rate_boundaries_and_small_tables(self):
         def check(baseline_rows, baseline_nulls, candidate_rows, candidate_nulls, cap):
-            baseline = parse_contract(baseline_doc({
-                "risk_band": baseline_column(null_count=baseline_nulls, max_null_bps=cap),
-            }, row_count=baseline_rows))
+            baseline = parse_contract(
+                baseline_doc(
+                    {
+                        "risk_band": baseline_column(
+                            null_count=baseline_nulls, max_null_bps=cap
+                        ),
+                    },
+                    row_count=baseline_rows,
+                )
+            )
             rows = [{"attributes": {"risk_band": None}}] * candidate_nulls
-            rows += [{"attributes": {"risk_band": "kept"}}] * (candidate_rows - candidate_nulls)
+            rows += [{"attributes": {"risk_band": "kept"}}] * (
+                candidate_rows - candidate_nulls
+            )
             return inspect(baseline, {"risk_band": column()}, rows)
 
         for sample, expected in (
@@ -117,17 +165,32 @@ class DataContractTests(unittest.TestCase):
                 complete, report = check(*sample)
                 self.assertTrue(complete)
                 self.assertEqual(report["counts"], expected)
-                drift_events = [event for event in report["events"] if "metrics" in event]
+                drift_events = [
+                    event
+                    for event in report["events"]
+                    if event["code"] in {"CONTRACT_NULL_CAP", "CONTRACT_NULL_SPIKE"}
+                ]
                 for event in drift_events:
-                    self.assertEqual(event["metrics"], {
-                        "baseline_rows": sample[0], "baseline_nulls": sample[1],
-                        "candidate_rows": sample[2], "candidate_nulls": sample[3],
-                    })
+                    self.assertEqual(
+                        event["metrics"],
+                        {
+                            "baseline_rows": sample[0],
+                            "baseline_nulls": sample[1],
+                            "candidate_rows": sample[2],
+                            "candidate_nulls": sample[3],
+                        },
+                    )
 
     def test_invalid_values_and_incomplete_profile(self):
-        baseline = parse_contract(baseline_doc({
-            "amount": baseline_column(value_type="integer", nullable=False, max_null_bps=0),
-        }))
+        baseline = parse_contract(
+            baseline_doc(
+                {
+                    "amount": baseline_column(
+                        value_type="integer", nullable=False, max_null_bps=0
+                    ),
+                }
+            )
+        )
         columns = {"amount": column("integer", nullable=False)}
         cases = [
             {"attributes": {"amount": False}},
@@ -141,31 +204,81 @@ class DataContractTests(unittest.TestCase):
         ]
         complete, report = inspect(baseline, columns, cases)
         self.assertFalse(complete)
-        self.assertEqual(report["checks"]["contract"], {"status": "FAIL", "coverage_complete": False})
-        self.assertEqual(report["counts"], {
-            "CONTRACT_VALUE_TYPE": 4, "CONTRACT_NULL_REQUIRED": 1,
-            "CONTRACT_ROW_SHAPE": 2, "CHECK_NOT_RUN": 1,
-        })
-        row_shape = [event["location"] for event in report["events"] if event["code"] == "CONTRACT_ROW_SHAPE"]
+        self.assertEqual(
+            report["checks"]["contract"], {"status": "FAIL", "coverage_complete": False}
+        )
+        self.assertEqual(
+            report["counts"],
+            {
+                "CONTRACT_VALUE_TYPE": 4,
+                "CONTRACT_NULL_REQUIRED": 1,
+                "CONTRACT_ROW_SHAPE": 2,
+                "CHECK_NOT_RUN": 1,
+            },
+        )
+        row_shape = [
+            event["location"]
+            for event in report["events"]
+            if event["code"] == "CONTRACT_ROW_SHAPE"
+        ]
         self.assertEqual(row_shape, ["cases[6].attributes[1]", "cases[7].keys[2]"])
 
     def test_json_null_is_distinct_from_other_scalar_values(self):
-        baseline = parse_contract(baseline_doc({
-            "label": baseline_column(max_null_bps=0),
-            "value": baseline_column(value_type="number", max_null_bps=0),
-            "active": baseline_column(value_type="boolean", max_null_bps=0),
-        }, row_count=3))
-        columns = {"label": column(), "value": column("number"), "active": column("boolean")}
+        baseline = parse_contract(
+            baseline_doc(
+                {
+                    "label": baseline_column(max_null_bps=0),
+                    "value": baseline_column(value_type="number", max_null_bps=0),
+                    "active": baseline_column(value_type="boolean", max_null_bps=0),
+                },
+                row_count=3,
+            )
+        )
+        columns = {
+            "label": column(),
+            "value": column("number"),
+            "active": column("boolean"),
+        }
         cases = [
             {"attributes": {"label": "", "value": 0, "active": False}},
-            {"attributes": {"label": "", "value": JsonNumber("1.0", integer=False), "active": False}},
-            {"attributes": {"label": "", "value": JsonNumber("1e0", integer=False), "active": False}},
+            {
+                "attributes": {
+                    "label": "",
+                    "value": JsonNumber("1.0", integer=False),
+                    "active": False,
+                }
+            },
+            {
+                "attributes": {
+                    "label": "",
+                    "value": JsonNumber("1e0", integer=False),
+                    "active": False,
+                }
+            },
         ]
         complete, report = inspect(baseline, columns, cases)
 
         self.assertTrue(complete)
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["counts"], {"CONTRACT_LOW_SAMPLE": 3})
+
+    def test_more_attributes_than_the_column_max_reports_the_row(self):
+        baseline = parse_contract(baseline_doc({}))
+        columns = {f"column_{index:02}": column() for index in range(64)}
+        attributes = dict.fromkeys(columns)
+        attributes["unexpected"] = None
+
+        complete, report = inspect(baseline, columns, [{"attributes": attributes}])
+
+        self.assertFalse(complete)
+        self.assertEqual(
+            [
+                event["location"]
+                for event in report["events"]
+                if event["code"] == "CONTRACT_ROW_SHAPE"
+            ],
+            ["cases[1].attributes"],
+        )
 
     def test_empty_or_unavailable_rows_never_supply_a_null_rate(self):
         baseline = parse_contract(baseline_doc({"old": baseline_column()}))
@@ -174,9 +287,14 @@ class DataContractTests(unittest.TestCase):
                 complete, report = inspect(baseline, {"new": column()}, cases)
 
                 self.assertFalse(complete)
-                self.assertEqual(report["counts"], {
-                    "CHECK_NOT_RUN": 1, "CONTRACT_COLUMN_ADDED": 1, "CONTRACT_COLUMN_REMOVED": 1,
-                })
+                self.assertEqual(
+                    report["counts"],
+                    {
+                        "CHECK_NOT_RUN": 1,
+                        "CONTRACT_COLUMN_ADDED": 1,
+                        "CONTRACT_COLUMN_REMOVED": 1,
+                    },
+                )
 
     def test_malformed_baseline_is_rejected(self):
         for bad_column in (
@@ -187,37 +305,45 @@ class DataContractTests(unittest.TestCase):
             baseline_column(max_null_bps=10001),
             baseline_column(nullable=False),
         ):
-            with self.subTest(fields=tuple(bad_column)):
-                with self.assertRaises(ContractError):
-                    parse_contract(baseline_doc({"risk_band": bad_column}))
+            with (
+                self.subTest(fields=tuple(bad_column)),
+                self.assertRaises(ContractError),
+            ):
+                parse_contract(baseline_doc({"risk_band": bad_column}))
 
-        invalid_versions = {"schema_version": "wrong", "policy_version": "wrong", "dataset_id": "not valid"}
+        invalid_versions = {
+            "schema_version": "wrong",
+            "policy_version": "wrong",
+            "dataset_id": "not valid",
+        }
         for field, value in invalid_versions.items():
-            with self.subTest(field=field):
-                with self.assertRaises(ContractError):
-                    parse_contract({**baseline_doc({}), field: value})
+            with self.subTest(field=field), self.assertRaises(ContractError):
+                parse_contract({**baseline_doc({}), field: value})
 
         mismatched = baseline_doc({})
         mismatched["tables"]["gold"]["row_count"] = 29
         with self.assertRaises(ContractError):
             parse_contract(mismatched)
         for count in (0, True, 10001):
-            with self.subTest(count=count):
-                with self.assertRaises(ContractError):
-                    parse_contract(baseline_doc({}, row_count=count))
+            with self.subTest(count=count), self.assertRaises(ContractError):
+                parse_contract(baseline_doc({}, row_count=count))
 
     def test_reserved_keys_and_mismatched_pii_kinds_are_rejected(self):
         for name, spec in (
-            ("case_id", column()), ("attributes", column()), ("not-valid", column()),
-            ("email", column()), ("email", column(pii_kind="PAN")),
+            ("case_id", column()),
+            ("attributes", column()),
+            ("not-valid", column()),
+            ("email", column()),
+            ("email", column(pii_kind="PAN")),
             ("email", column("integer", pii_kind="EMAIL")),
             ("valid_name", {**column(), "nullable": 1}),
         ):
-            with self.subTest(name=name):
-                with self.assertRaises(ContractError):
-                    parse_columns({"cases": {name: spec}, "gold": {}})
+            with self.subTest(name=name), self.assertRaises(ContractError):
+                parse_columns({"cases": {name: spec}, "gold": {}})
 
-        parsed = parse_columns({"cases": {"email": column(pii_kind="EMAIL")}, "gold": {}})
+        parsed = parse_columns(
+            {"cases": {"email": column(pii_kind="EMAIL")}, "gold": {}}
+        )
         self.assertEqual(parsed["cases"]["email"].pii_kind, "EMAIL")
         self.assertEqual(pii_kind_for_column("email", None), "EMAIL")
         self.assertEqual(pii_kind_for_column("email", "PAN"), "EMAIL")

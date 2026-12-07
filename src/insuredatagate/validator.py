@@ -9,7 +9,8 @@ import re
 import stat
 import unicodedata
 
-from .data_contract import ContractError, JsonNumber, check_contract, parse_columns, parse_contract
+from .data_contract import ContractError, JsonNumber, check_contract, parse_columns, parse_contract, pii_kind_for_column
+from .pii import scan_scalar
 from .report_v2 import EventCollector
 
 
@@ -235,13 +236,22 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     baseline = None
     core = None
     contract_hash = None
+    if type(manifest) is dict:
+        _scan_manifest(events, manifest)
     if error:
         events.add("integrity", error, "manifest")
         events.incomplete("integrity", "checks.integrity")
     elif type(manifest) is not dict or manifest.get("schema_version") != MANIFEST_V2:
         events.add("integrity", "V2_MANIFEST_REQUIRED", "manifest")
     elif contract_path is not None and expected_contract_sha256 is not None:
-        core = _verify_loaded(manifest_path, raw, manifest, None, v2=True, observed_rows=rows)
+        def scan_source(location, source):
+            prefix = location.removeprefix("manifest.")
+            for index, line in enumerate(source.split("\n"), 1):
+                _scan_value(events, line.removesuffix("\r"), f"{prefix}.lines[{index}]")
+
+        core = _verify_loaded(manifest_path, raw, manifest, None, v2=True, observed_rows=rows,
+                              observe_source=scan_source,
+                              observe_invalid=lambda location, value: _scan_value(events, value, location))
         for issue in core["issues"]:
             if issue["code"] == "CHECK_NOT_RUN":
                 events.incomplete("integrity", issue["location"])
@@ -258,8 +268,23 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     elif core is not None:
         baseline, contract_hash = _load_pinned_contract(manifest_path, manifest, core, contract_path,
                                                         expected_contract_sha256, events)
-    check_contract(baseline, columns, rows, events=events)
-    events.incomplete("pii", "checks.pii")
+    for role, records in rows.items():
+        for line, row in records:
+            _scan_row(events, manifest, baseline, role, line, row)
+    unavailable_pii = {"FILE_READ", "HASH_MISMATCH", "INVALID_UTF8", "INVALID_JSONL", "RECORD_COUNT",
+                       "DUPLICATE_ROLE", "UNSAFE_PATH"}
+    if core is None or baseline is None or rows.keys() != {"cases", "gold"} or any(
+        issue["code"] in unavailable_pii or
+        (issue["code"] == "SCHEMA" and issue["location"].startswith("manifest"))
+        for issue in core["issues"]
+    ):
+        events.incomplete("pii", "checks.pii")
+    if core is None and not error:
+        events.incomplete("integrity", "checks.integrity")
+    complete_rows = {
+        role: records for role, records in rows.items() if len(records) == core["counts"][role]
+    }
+    check_contract(baseline, columns, complete_rows, events=events)
     return events.report(core["manifest_sha256"] if core else None, contract_hash), None
 
 
@@ -285,7 +310,9 @@ def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected
         events.add("contract", "CONTRACT_PIN_MISMATCH", "contract")
         return None, None
     try:
-        baseline = parse_contract(strict_json(raw, capture_numbers=True))
+        document = strict_json(raw, capture_numbers=True)
+        _scan_value(events, document, "contract")
+        baseline = parse_contract(document)
     except ValueError:
         events.add("contract", "CONTRACT_INVALID", "contract")
         return None, None
@@ -295,7 +322,89 @@ def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected
     return baseline, digest
 
 
-def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_rows=None):
+def _scan_value(events, value, location, kind=None):
+    if isinstance(value, str):
+        for finding in scan_scalar(value, kind=kind):
+            events.add("pii", finding.code, location, severity=finding.severity, kind=finding.kind)
+        return
+    if kind is not None and value is not None:
+        events.add("pii", "PII_MASK_INVALID", location, kind=kind)
+    if isinstance(value, JsonNumber) and value.integer:
+        _scan_value(events, value.lexeme, location)
+    elif type(value) is dict:
+        for key, child in value.items():
+            _scan_value(events, key, location)
+            _scan_value(events, child, location)
+    elif type(value) is list:
+        for child in value:
+            _scan_value(events, child, location)
+
+
+def _scan_fields(events, value, location, fields, *, skip=()):
+    if type(value) is not dict:
+        _scan_value(events, value, location)
+        return
+    for index, (key, child) in enumerate(sorted(value.items()), 1):
+        if key in skip:
+            continue
+        if key not in fields:
+            field_location = f"{location}.keys[{index}]" if index <= SMALL_LIMIT else location
+            _scan_value(events, key, field_location)
+        else:
+            field_location = f"{location}.{key}"
+        _scan_value(events, child, field_location)
+
+
+def _scan_manifest(events, manifest):
+    references = ("sources", "cases", "gold")
+    _scan_fields(events, manifest, "manifest", {"schema_version", "dataset_id", "version", "synthetic", "columns"},
+                 skip=references)
+    for role in references:
+        value = manifest.get(role)
+        if role == "sources" and type(value) is list:
+            locations = ((f"manifest.sources[{index}]" if index <= 100 else "manifest.sources", item)
+                         for index, item in enumerate(value, 1))
+        else:
+            locations = ((f"manifest.{role}", value),)
+        for location, ref in locations:
+            fields = {"path", "sha256"}
+            if role == "sources":
+                fields.update({"source_id", "license", "status", "approved_by"})
+            digest = ref.get("sha256") if type(ref) is dict else None
+            skip = ("sha256",) if type(digest) is str and SHA256.fullmatch(digest) else ()
+            _scan_fields(events, ref, location, fields, skip=skip)
+
+
+def _scan_row(events, manifest, baseline, role, line, row):
+    location = f"{role}[{line}]"
+    fields = {"case_id", "group_id", "split", "source_ids", "input", "created_by"} if role == "cases" else {
+        "case_id", "expected", "review_status", "reviewed_by"
+    }
+    _scan_fields(events, row, location, fields, skip=("attributes",))
+    attributes = row.get("attributes")
+    if type(attributes) is not dict:
+        _scan_value(events, attributes, f"{location}.attributes")
+        return
+    declarations = manifest.get("columns")
+    candidate = declarations.get(role) if type(declarations) is dict else None
+    candidate = candidate if type(candidate) is dict else {}
+    ordinals = {name: index for index, name in enumerate(sorted(candidate), 1)}
+    previous = baseline.tables[role].columns if baseline is not None else {}
+    for index, (key, value) in enumerate(sorted(attributes.items()), 1):
+        ordinal = ordinals.get(key)
+        if ordinal is not None and ordinal <= 64:
+            slot = f"{location}.attributes[{ordinal}]"
+        else:
+            slot = f"{location}.keys[{index}]" if index <= SMALL_LIMIT else f"{location}.attributes"
+        _scan_value(events, key, slot)
+        declaration = candidate.get(key)
+        requested = declaration.get("pii_kind") if type(declaration) is dict else None
+        trusted = previous[key].spec.pii_kind if key in previous else None
+        _scan_value(events, value, slot, kind=trusted or pii_kind_for_column(key, requested))
+
+
+def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_rows=None,
+                   observe_source=None, observe_invalid=None):
     report = {
         "schema_version": "insuredatagate.report.v1",
         "status": "BLOCK",
@@ -405,6 +514,8 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
                 text = file_raw.decode("utf-8")
                 if text.startswith("\ufeff") or not _unicode_valid(text):
                     raise ValueError("Invalid text")
+                if observe_source is not None:
+                    observe_source(location, text)
             except (UnicodeError, ValueError):
                 issue("INVALID_UTF8", location, "Source must contain UTF-8 text without a BOM.")
             continue
@@ -417,13 +528,15 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
             try:
                 row = strict_json(line, capture_numbers=v2)
                 if type(row) is not dict:
+                    if observe_invalid is not None:
+                        observe_invalid(f"{role}[{index}]", row)
                     raise ValueError("Object required")
                 rows.append((index, row))
             except ValueError:
                 issue("INVALID_JSONL", f"{role}[{index}]", "Each line must be one strict UTF-8 JSON object.")
         report["counts"][role] = len(lines)
         records[role] = rows
-        if observed_rows is not None and len(rows) == len(lines):
+        if observed_rows is not None:
             observed_rows[role] = rows
 
     if not sources_complete:
