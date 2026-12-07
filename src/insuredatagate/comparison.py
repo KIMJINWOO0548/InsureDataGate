@@ -56,8 +56,9 @@ def _compare(baseline_path: Path, candidate_path: Path) -> tuple[dict, dict]:
         "issues": [],
     }
     projections = {}
-    for name, path in (("baseline", baseline_path), ("candidate", candidate_path)):
-        gate = require_v1(verify(path))
+    checked = [(name, path, require_v1(verify(path)))
+               for name, path in (("baseline", baseline_path), ("candidate", candidate_path))]
+    for name, path, gate in checked:
         side = {key: gate[key] for key in ("status", "dataset_id", "version", "manifest_sha256", "counts")}
         side["content_sha256"] = None
         result[name] = side

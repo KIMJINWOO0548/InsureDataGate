@@ -311,12 +311,15 @@ def _duplicate_report(report):
 def _render_v2(report):
     checks = report.get("checks")
     gates = []
+    all_passed = True
     for gate in report_v2.GATES:
         check = checks.get(gate) if type(checks) is dict else None
         status = check.get("status") if type(check) is dict else None
-        if status not in ("PASS", "FAIL", "NOT_RUN"):
+        complete = type(check) is dict and check.get("coverage_complete") is True
+        if type(status) is not str or status not in ("PASS", "FAIL", "NOT_RUN") or (status == "PASS" and not complete):
             status = "NOT_RUN"
-        coverage = "complete" if type(check) is dict and check.get("coverage_complete") is True else "incomplete"
+        all_passed = all_passed and status == "PASS" and complete
+        coverage = "complete" if complete else "incomplete"
         gates.append(f'<li>{gate.upper()} <strong>{status}</strong> · {coverage}</li>')
     rows = []
     details = report.get("events")
@@ -332,7 +335,8 @@ def _render_v2(report):
             count = counts.get(code)
             if type(count) is int and 0 < count <= 1_000_000_000:
                 totals.append(f'<li><code>{code}</code> {count}</li>')
-    verdict = "PASS" if report.get("status") == "PASS" else "BLOCK"
+    status = report.get("status")
+    verdict = "PASS" if all_passed and type(status) is str and status == "PASS" else "BLOCK"
     omitted = report.get("omitted_events")
     omitted = omitted if type(omitted) is int and 0 <= omitted <= 1_000_000_000 else 0
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'

@@ -72,6 +72,16 @@ _LOCATION = re.compile(
     rf"|counts\.(?:train|validation|test)"
     rf"|checks\.(?:integrity|pii|contract(?:\.(?:cases|gold))?|source_references|split_coverage|case_gold_coverage)"
 )
+_ORDINAL = re.compile(r"([a-z]+)\[([0-9]+)\]")
+_SLOT_LIMITS = {
+    "sources": 100,
+    "cases": 10000,
+    "gold": 10000,
+    "attributes": 64,
+    "columns": 64,
+    "keys": 1048576,
+    "lines": 1048576,
+}
 
 
 def public_event(event):
@@ -89,6 +99,10 @@ def public_event(event):
         and code in CODES[gate.lower()]
         and len(location) <= 100
         and _LOCATION.fullmatch(location)
+    ):
+        return None
+    if any(
+        int(index) > _SLOT_LIMITS[slot] for slot, index in _ORDINAL.findall(location)
     ):
         return None
     expected = {

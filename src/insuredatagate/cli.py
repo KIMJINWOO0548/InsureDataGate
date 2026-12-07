@@ -15,6 +15,7 @@ from .rights_review import PURPOSES, review_rights
 from .validator import (
     UnsupportedV2Error,
     inspect_snapshot,
+    local_v2_path,
     read_snapshot,
     read_v2_snapshot,
     require_v1,
@@ -134,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command in ("release-index", "verify-index"):
             require_v1(report)
+        if report.get("schema_version") == REPORT_V2 and any(
+            output is not None and not local_v2_path(output)
+            for output in (getattr(args, name, None) for name in ("report", "html", "output"))
+        ):
+            raise OSError("Local output path required")
 
         if args.command == "review-facts":
             serialized = json.dumps(report, ensure_ascii=True, indent=2) + "\n"
@@ -191,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
                 snapshot = read_snapshot(args.manifest, report)
                 rows = snapshot["cases"]
         except (ValueError, OSError):
-            print("BLOCK: dataset changed or became unreadable; recheck before export.", file=sys.stderr)
+            code = "SNAPSHOT_CHANGED: " if report.get("schema_version") == REPORT_V2 else ""
+            print(f"BLOCK: {code}dataset changed or became unreadable; recheck before export.", file=sys.stderr)
             return 1
         if args.command in ("release-index", "verify-index"):
             index = {

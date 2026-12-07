@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -9,8 +10,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from insuredatagate import cli
-from insuredatagate.validator import verify
+from insuredatagate import cli, comparison
+from insuredatagate.reporting import render_html
+from insuredatagate.validator import UnsupportedV2Error, verify
+from tests.helpers import DatasetFixture
 from tests.test_v2_contract_integration import V2Fixture
 
 
@@ -180,3 +183,78 @@ class V2CliTests(unittest.TestCase):
             )
         self.assertEqual(result, 1)
         self.assertFalse(target.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows path syntax required")
+    def test_v2_never_opens_a_network_output_path(self):
+        remote = r"\\fixture.invalid\synthetic\result.json"
+        for command, option in (
+            ("check", "--report"),
+            ("check", "--html"),
+            ("export-inputs", "--output"),
+        ):
+            with (
+                self.subTest(option=option),
+                patch.object(cli, "_write_new") as write,
+                redirect_stderr(StringIO()),
+            ):
+                result = cli.main(
+                    [command, option, remote, *self.pin, str(self.fixture.path)]
+                )
+                self.assertEqual(result, 2)
+                write.assert_not_called()
+
+    def test_html_does_not_use_impossible_locations_or_unverified_pass(self):
+        marker = "html-canary@fixture.invalid"
+
+        class ForgedStatus(str):
+            def __format__(self, spec):
+                return marker
+
+        report = self.fixture.verify()
+        report["checks"]["pii"]["status"] = ForgedStatus("PASS")
+        report["checks"]["pii"]["coverage_complete"] = False
+        report["events"] = [
+            {
+                "gate": "PII",
+                "severity": "FAIL",
+                "code": "PII_UNMASKED",
+                "kind": "EMAIL",
+                "location": location,
+                "summary": marker,
+            }
+            for location in (
+                "sources[101].lines[1]",
+                "cases[10001].input",
+                "cases[10000].input",
+            )
+        ]
+        page = render_html(report)
+        self.assertIn("<strong>BLOCK</strong>", page)
+        self.assert_redacted(marker, page)
+        self.assertNotIn("sources[101]", page)
+        self.assertNotIn("cases[10001]", page)
+        self.assertIn("cases[10000].input", page)
+
+    def test_malformed_source_container_keeps_a_valid_html_location(self):
+        marker = "source-canary@fixture.invalid"
+        self.fixture.manifest["sources"] = {"path": marker}
+        self.fixture.write_manifest()
+        report = self.fixture.verify()
+        self.assertEqual(report["counts"]["PII_UNMASKED"], 1)
+        event = next(
+            item for item in report["events"] if item["code"] == "PII_UNMASKED"
+        )
+        self.assertEqual(event["location"], "manifest.sources")
+        self.assertIn("[REDACTED:EMAIL]", render_html(report))
+        self.assert_redacted(marker, json.dumps(report), render_html(report))
+
+    def test_comparison_checks_both_versions_before_projecting_snapshots(self):
+        v1_root = self.root / "v1"
+        v1_root.mkdir()
+        baseline = DatasetFixture(v1_root)
+        with patch.object(
+            comparison, "read_snapshot", wraps=comparison.read_snapshot
+        ) as reread:
+            with self.assertRaises(UnsupportedV2Error):
+                comparison.compare(baseline.path, self.fixture.path)
+            reread.assert_not_called()

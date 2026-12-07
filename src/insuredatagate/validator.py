@@ -256,7 +256,7 @@ def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
     error = None
     try:
         manifest_path = Path(manifest_path)
-        if explicit_v2 and not _local_v2_path(manifest_path):
+        if explicit_v2 and not local_v2_path(manifest_path):
             raise ValueError("Local path required")
         raw = safe_read(manifest_path, SMALL_LIMIT)
         manifest = strict_json(raw, capture_numbers=explicit_v2)
@@ -267,7 +267,7 @@ def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
     return _verify_loaded(manifest_path, raw, manifest, error), None
 
 
-def _local_v2_path(path):
+def local_v2_path(path):
     if os.name != "nt":
         return True
     return not str(path.absolute()).startswith(("\\\\", "//"))
@@ -365,7 +365,7 @@ def read_v2_snapshot(context: V2Snapshot) -> list[dict]:
 def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected_hash, events):
     try:
         path = Path(contract_path)
-        if not _local_v2_path(path):
+        if not local_v2_path(path):
             raise ValueError("Local path required")
         raw = safe_read(path, SMALL_LIMIT)
         identity = os.path.normcase(str(path.resolve()))
@@ -435,9 +435,13 @@ def _scan_manifest(events, manifest):
                  skip=references)
     for role in references:
         value = manifest.get(role)
-        if role == "sources" and type(value) is list:
-            locations = ((f"manifest.sources[{index}]" if index <= 100 else "manifest.sources", item)
-                         for index, item in enumerate(value, 1))
+        if role == "sources":
+            if type(value) is not list:
+                _scan_value(events, value, "manifest.sources")
+                continue
+            locations = ((f"manifest.sources[{index}]", item) for index, item in enumerate(value[:100], 1))
+            for item in value[100:]:
+                _scan_value(events, item, "manifest.sources")
         else:
             locations = ((f"manifest.{role}", value),)
         for location, ref in locations:
