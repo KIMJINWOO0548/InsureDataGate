@@ -55,7 +55,7 @@ class DuplicateReview(TypedDict):
 
 
 def review_duplicates(manifest_path: Path) -> DuplicateReview:
-    gate = validator.verify(manifest_path)
+    gate = validator.require_v1(validator.verify(manifest_path))
     reason: Literal["GATE_BLOCKED", "SNAPSHOT_CHANGED"] = "GATE_BLOCKED"
     if gate["status"] == "PASS":
         try:

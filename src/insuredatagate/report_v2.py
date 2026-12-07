@@ -1,14 +1,107 @@
 """Construct a public v2 report from generated coordinates and fixed codes."""
 
+import re
 from bisect import bisect_right
 from collections import Counter
-import re
-
 
 SCHEMA_VERSION = "insuredatagate.report.v2"
 POLICY_VERSION = "insuredatagate.policy.v1"
 GATES = ("integrity", "pii", "contract")
 DETAIL_LIMIT = 200
+KINDS = {"KR_RRN", "KR_ACCOUNT", "PAN", "KR_MOBILE", "EMAIL"}
+CODES = {
+    "integrity": {
+        "CHECK_NOT_RUN",
+        "DUPLICATE_CASE",
+        "DUPLICATE_GOLD",
+        "DUPLICATE_ROLE",
+        "DUPLICATE_SOURCE",
+        "EMPTY_SPLIT",
+        "FILE_READ",
+        "GOLD_APPROVAL",
+        "GROUP_LEAKAGE",
+        "HASH_MISMATCH",
+        "INPUT_LEAKAGE",
+        "INVALID_JSON",
+        "INVALID_JSONL",
+        "INVALID_UTF8",
+        "MISSING_GOLD",
+        "RECORD_COUNT",
+        "SCHEMA",
+        "SELF_REVIEW",
+        "SOURCE_APPROVAL",
+        "SOURCE_REFERENCE",
+        "UNMATCHED_GOLD",
+        "UNSAFE_PATH",
+        "V2_MANIFEST_REQUIRED",
+    },
+    "contract": {
+        "CHECK_NOT_RUN",
+        "CONTRACT_COLUMN_ADDED",
+        "CONTRACT_COLUMN_CHANGED",
+        "CONTRACT_COLUMN_REMOVED",
+        "CONTRACT_COLUMNS_INVALID",
+        "CONTRACT_DATASET_MISMATCH",
+        "CONTRACT_INVALID",
+        "CONTRACT_LOW_SAMPLE",
+        "CONTRACT_NULL_CAP",
+        "CONTRACT_NULL_REQUIRED",
+        "CONTRACT_NULL_SPIKE",
+        "CONTRACT_PIN_INVALID",
+        "CONTRACT_PIN_MISMATCH",
+        "CONTRACT_READ",
+        "CONTRACT_REQUIRED",
+        "CONTRACT_REQUIRED_ADDED",
+        "CONTRACT_ROLE_CONFLICT",
+        "CONTRACT_ROW_SHAPE",
+        "CONTRACT_VALUE_TYPE",
+    },
+    "pii": {"CHECK_NOT_RUN", "PII_MASK_INVALID", "PII_SUSPECTED", "PII_UNMASKED"},
+}
+
+_INDEX = r"\[([1-9][0-9]{0,6})\]"
+_KEYS = rf"keys{_INDEX}"
+_REF = rf"(?:path|sha256|{_KEYS})"
+_LOCATION = re.compile(
+    rf"manifest(?:\.(?:schema_version|dataset_id|version|synthetic|columns|{_KEYS}|"
+    rf"(?:cases|gold)(?:\.{_REF})?|sources(?:{_INDEX}(?:\.(?:{_REF}|source_id|license|status|approved_by))?)?))?"
+    rf"|contract|sources{_INDEX}\.lines{_INDEX}"
+    rf"|(?:cases|gold){_INDEX}(?:\.(?:case_id|group_id|split|source_ids|input|created_by|expected|review_status|"
+    rf"reviewed_by|attributes(?:{_INDEX})?|{_KEYS}))?"
+    rf"|(?:baseline|candidate)\.(?:cases|gold)\.columns{_INDEX}"
+    rf"|counts\.(?:train|validation|test)"
+    rf"|checks\.(?:integrity|pii|contract(?:\.(?:cases|gold))?|source_references|split_coverage|case_gold_coverage)"
+)
+
+
+def public_event(event):
+    """Project a report event for HTML, even when its caller supplied the report."""
+    if type(event) is not dict:
+        return None
+    gate, code, severity, kind, location = (
+        event.get(key) for key in ("gate", "code", "severity", "kind", "location")
+    )
+    if not (
+        type(gate) is str
+        and type(code) is str
+        and type(location) is str
+        and gate in ("INTEGRITY", "PII", "CONTRACT")
+        and code in CODES[gate.lower()]
+        and len(location) <= 100
+        and _LOCATION.fullmatch(location)
+    ):
+        return None
+    expected = {
+        "CONTRACT_COLUMN_ADDED": "INFO",
+        "CONTRACT_LOW_SAMPLE": "INFO",
+        "PII_SUSPECTED": "WARN",
+    }
+    if severity != expected.get(code, "FAIL"):
+        return None
+    if code.startswith("PII_") and (type(kind) is not str or kind not in KINDS):
+        return None
+    summary = f"[REDACTED:{kind}]" if code.startswith("PII_") else code
+    return code, location, summary
 
 
 class EventCollector:
@@ -23,15 +116,22 @@ class EventCollector:
         self.counts[code] += 1
         if severity == "FAIL" and code != "CHECK_NOT_RUN":
             self.failures.add(gate)
-        coordinate = tuple((1, int(part)) if part.isdecimal() else (0, part)
-                           for part in re.split(r"([0-9]+)", location))
+        coordinate = tuple(
+            (1, int(part)) if part.isdecimal() else (0, part)
+            for part in re.split(r"([0-9]+)", location)
+        )
         key = (gate, code, coordinate, kind or "")
         index = bisect_right(self._keys, key)
         if index >= DETAIL_LIMIT:
             return
         summary = f"[REDACTED:{kind}]" if kind is not None else code
-        event = {"gate": gate.upper(), "code": code, "severity": severity,
-                 "location": location, "summary": summary}
+        event = {
+            "gate": gate.upper(),
+            "code": code,
+            "severity": severity,
+            "location": location,
+            "summary": summary,
+        }
         if kind is not None:
             event["kind"] = kind
         if metrics is not None:
@@ -48,8 +148,14 @@ class EventCollector:
 
     def report(self, manifest_sha256=None, contract_sha256=None):
         checks = {
-            gate: {"status": "FAIL" if gate in self.failures else "PASS" if complete else "NOT_RUN",
-                   "coverage_complete": complete}
+            gate: {
+                "status": "FAIL"
+                if gate in self.failures
+                else "PASS"
+                if complete
+                else "NOT_RUN",
+                "coverage_complete": complete,
+            }
             for gate, complete in self.coverage.items()
         }
         passed = all(check["status"] == "PASS" for check in checks.values())

@@ -9,7 +9,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from .validator import read_snapshot, strict_json, verify
+from .validator import read_snapshot, require_v1, strict_json, verify
 
 PROFILE = "disclosure-facts.v1"
 FIELDS = ("period_start", "period_end", "period", "currency", "amount_unit", "scope", "revenue")
@@ -323,7 +323,7 @@ def review_facts(manifest_path: Path) -> dict:
     This profile is opt-in and does not change generic validation/export gates.
     Source IDs name declared rules context, not authenticated document evidence.
     """
-    gate = verify(manifest_path)
+    gate = require_v1(verify(manifest_path))
     result = {"schema_version": "insuredatagate.fact-review.v1", "profile": PROFILE,
               "status": "UNAVAILABLE", "manifest_sha256": None,
               "cases_sha256": None, "gold_sha256": None, "cases": [], "issues": []}

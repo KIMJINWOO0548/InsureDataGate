@@ -2,16 +2,31 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from . import __version__
 from .comparison import compare, review
 from .duplicate_review import review_duplicates
 from .fact_review import PROFILE, review_facts
+from .report_v2 import SCHEMA_VERSION as REPORT_V2
 from .reporting import render_html
 from .rights_review import PURPOSES, review_rights
-from .validator import read_snapshot, safe_read, strict_json, verify
+from .validator import (
+    UnsupportedV2Error,
+    inspect_snapshot,
+    read_snapshot,
+    read_v2_snapshot,
+    require_v1,
+    safe_read,
+    strict_json,
+    verify,
+)
+
+
+class SafeArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error("invalid command line; see --help")
 
 
 def _write_new(path: Path, content: str) -> None:
@@ -35,7 +50,7 @@ def _write_new(path: Path, content: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = SafeArgumentParser(
         prog="insuredatagate", description="Check a synthetic insurance AI dataset offline."
     )
     parser.add_argument("--version", action="version", version=f"InsureDataGate {__version__}")
@@ -70,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("manifest", type=Path)
     export.add_argument("--output", type=Path, required=True)
     export.add_argument("--expected-manifest-sha256", help="Require this checked manifest revision")
+    for command in (check, export):
+        command.add_argument("--contract", type=Path, help="Read the independently selected v2 contract")
+        command.add_argument("--contract-sha256", help="Require this v2 contract revision")
     index = commands.add_parser("release-index", help="Create a redacted checked-snapshot lineage index")
     index.add_argument("manifest", type=Path)
     index.add_argument("--output", type=Path, required=True)
@@ -78,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     index_check.add_argument("index", type=Path)
     args = parser.parse_args(argv)
     try:
+        context = None
         if args.command == "review-rights":
             report = review_rights(args.manifest, args.records, args.purpose)
             complete = report["status"] == "COMPLETE"
@@ -105,8 +124,16 @@ def main(argv: list[str] | None = None) -> int:
             report = review_facts(args.manifest)
         elif args.command == "review-duplicates":
             report = review_duplicates(args.manifest)
+        elif args.command in ("check", "export-inputs") and (
+            args.contract is not None or args.contract_sha256 is not None
+        ):
+            report, context = inspect_snapshot(args.manifest, contract_path=args.contract,
+                                               expected_contract_sha256=args.contract_sha256)
         else:
             report = verify(args.manifest)
+
+        if args.command in ("release-index", "verify-index"):
+            require_v1(report)
 
         if args.command == "review-facts":
             serialized = json.dumps(report, ensure_ascii=True, indent=2) + "\n"
@@ -126,6 +153,10 @@ def main(argv: list[str] | None = None) -> int:
                 _write_new(args.html, render_html(report))
             if args.json:
                 print(json.dumps(report, ensure_ascii=True, indent=2))
+            elif report.get("schema_version") == REPORT_V2:
+                print(f"{report['status']}: {sum(report['counts'].values())} event(s)")
+                for event in report["events"]:
+                    print(f"  {event['code']} at {event['location']}: {event['summary']}")
             elif args.command == "review-duplicates":
                 if report["reason"]:
                     print(f"{report['status']}: {report['reason']}")
@@ -152,8 +183,13 @@ def main(argv: list[str] | None = None) -> int:
             print("BLOCK: the manifest revision changed; recheck before export.", file=sys.stderr)
             return 1
         try:
-            snapshot = read_snapshot(args.manifest, report)
-            rows = snapshot["cases"]
+            if report.get("schema_version") == REPORT_V2:
+                if context is None:
+                    raise ValueError("SNAPSHOT_CHANGED")
+                rows = read_v2_snapshot(context)
+            else:
+                snapshot = read_snapshot(args.manifest, report)
+                rows = snapshot["cases"]
         except (ValueError, OSError):
             print("BLOCK: dataset changed or became unreadable; recheck before export.", file=sys.stderr)
             return 1
@@ -202,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
         _write_new(args.output, content)
         print(f"Exported {len(rows)} validated model inputs.", file=sys.stderr)
         return 0
+    except UnsupportedV2Error:
+        print("V2_COMMAND_UNSUPPORTED", file=sys.stderr)
+        return 1
     except OSError:
         print("Output error: choose a new file in an existing writable directory.", file=sys.stderr)
         return 2

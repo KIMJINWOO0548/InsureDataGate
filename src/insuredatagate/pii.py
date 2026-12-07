@@ -16,10 +16,17 @@ _NORMALIZE = {
 _NUMBER_SEPARATORS = str.maketrans("", "", " -")
 _RRN = re.compile(r"(?<!\d)[0-9]{6}-?[1-4][0-9]{6}(?!\d)")
 _MOBILE = re.compile(r"(?<![\d+])(?:010|\+82[ -]?10)[ -]?[0-9]{4}[ -]?[0-9]{4}(?!\d)")
+_CARD_GROUPS = (
+    r"[0-9]{{4}}{sep}(?:[0-9]{{6}}{sep}[0-9]{{4,5}}|"
+    r"(?:[0-9]{{4}}{sep}){{2,3}}[0-9]{{1,4}})"
+)
+# A direct digit-dash-digit link extends the number. An adjacent space extends
+# a candidate only when the candidate itself uses spaces between its groups.
 _CARD = re.compile(
-    r"(?<!\d)(?:[0-9]{13,19}|"
-    r"[0-9]{4}(?P<sep>[ -])(?:[0-9]{6}(?P=sep)[0-9]{4,5}|"
-    r"(?:[0-9]{4}(?P=sep)){2,3}[0-9]{1,4}))(?!\d)"
+    r"(?<!\d)(?<!\d-)(?:"
+    rf"[0-9]{{13,19}}|{_CARD_GROUPS.format(sep='-')}|"
+    rf"(?<!\d ){_CARD_GROUPS.format(sep=' ')}(?! \d)"
+    r")(?!\d|-\d)"
 )
 _CARD_LABEL = re.compile(r"(?<!\w)(?i:카드번호|card_number|pan) *[:=] *")
 _ACCOUNT_LABEL = re.compile(

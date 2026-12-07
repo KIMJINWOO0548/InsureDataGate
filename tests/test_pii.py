@@ -64,6 +64,38 @@ class PiiTests(unittest.TestCase):
             "카드번호: " + invalid_pan, ("PII_UNMASKED", "PAN", "FAIL")
         )
 
+    def test_card_does_not_match_a_prefix_or_suffix_of_a_larger_grouped_number(self):
+        groups = [PAN[index : index + 4] for index in range(0, len(PAN), 4)]
+        extra_group = "0" * 6
+        hyphenated = "-".join(groups)
+        spaced = " ".join(groups)
+        for label, value in (
+            ("hyphen prefix", f"{hyphenated}-{extra_group}"),
+            ("hyphen suffix", f"{extra_group}-{hyphenated}"),
+            ("space prefix", f"{spaced} {extra_group}"),
+            ("space suffix", f"{extra_group} {spaced}"),
+            ("bare with hyphen prefix", f"{PAN}-{extra_group}"),
+            ("bare with hyphen suffix", f"{extra_group}-{PAN}"),
+            ("labeled hyphen prefix", f"카드번호: {hyphenated}-{extra_group}"),
+        ):
+            with self.subTest(label=label):
+                self.assertFalse(
+                    any(finding.kind == "PAN" for finding in scan_scalar(value)),
+                    "partial card match",
+                )
+
+    def test_card_accepts_punctuation_and_separate_number_tokens(self):
+        groups = [PAN[index : index + 4] for index in range(0, len(PAN), 4)]
+        hyphenated = "-".join(groups)
+        spaced = " ".join(groups)
+        for label, value in (
+            ("sentence punctuation", f"{spaced}, 500000"),
+            ("spaced dash punctuation", f"{hyphenated} - 500000"),
+            ("separate numeric tokens", f"2026 {hyphenated} 500000"),
+        ):
+            with self.subTest(label=label):
+                self.assert_findings(value, ("PII_UNMASKED", "PAN", "FAIL"))
+
     def test_near_misses_and_value_boundaries(self):
         for label, value in (
             ("impossible date", "990230" + RRN[6:]),

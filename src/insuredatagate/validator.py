@@ -4,15 +4,23 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import stat
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 
-from .data_contract import ContractError, JsonNumber, check_contract, parse_columns, parse_contract, pii_kind_for_column
+from .data_contract import (
+    ContractError,
+    JsonNumber,
+    check_contract,
+    parse_columns,
+    parse_contract,
+    pii_kind_for_column,
+)
 from .pii import scan_scalar
+from .report_v2 import SCHEMA_VERSION as REPORT_V2
 from .report_v2 import EventCollector
-
 
 SMALL_LIMIT = 1024 * 1024
 RECORD_LIMIT = 10 * SMALL_LIMIT
@@ -20,6 +28,31 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 SPLITS = ("train", "validation", "test")
 MANIFEST_V2 = "insuredatagate.manifest.v2"
+
+
+class UnsupportedV2Error(ValueError):
+    def __init__(self):
+        super().__init__("V2_COMMAND_UNSUPPORTED")
+
+
+def require_v1(report):
+    if report.get("schema_version") == REPORT_V2:
+        raise UnsupportedV2Error()
+    return report
+
+
+@dataclass(frozen=True)
+class ObservedFile:
+    path: Path
+    sha256: str
+    size: int
+    limit: int
+
+
+@dataclass(frozen=True)
+class V2Snapshot:
+    files: tuple[ObservedFile, ...]
+    cases: Path
 
 
 def _unicode_valid(value):
@@ -128,8 +161,13 @@ def _id(value):
     return type(value) is str and ID.fullmatch(value) is not None
 
 
-def _keys(value, fields):
-    return type(value) is dict and set(value) == set(fields.split())
+def _keys(value, fields, *, ignore_attributes=False):
+    if type(value) is not dict:
+        return False
+    keys = set(value)
+    if ignore_attributes:
+        keys.discard("attributes")
+    return keys == set(fields.split())
 
 
 def _jsonl_lines(raw: bytes) -> list[bytes]:
@@ -206,6 +244,12 @@ def _normalize_input(text: str) -> str:
 def verify(manifest_path: Path, *, contract_path: Path | None = None,
            expected_contract_sha256: str | None = None) -> dict:
     """Return a deterministic, redacted report; never modify dataset files."""
+    return inspect_snapshot(manifest_path, contract_path=contract_path,
+                            expected_contract_sha256=expected_contract_sha256)[0]
+
+
+def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
+                     expected_contract_sha256: str | None = None) -> tuple[dict, V2Snapshot | None]:
     explicit_v2 = contract_path is not None or expected_contract_sha256 is not None
     raw = None
     manifest = None
@@ -219,8 +263,8 @@ def verify(manifest_path: Path, *, contract_path: Path | None = None,
     except (ValueError, TypeError):
         error = "FILE_READ" if raw is None else "INVALID_JSON"
     if explicit_v2 or (type(manifest) is dict and manifest.get("schema_version") == MANIFEST_V2):
-        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256)[0]
-    return _verify_loaded(manifest_path, raw, manifest, error)
+        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256)
+    return _verify_loaded(manifest_path, raw, manifest, error), None
 
 
 def _local_v2_path(path):
@@ -235,9 +279,11 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     columns = None
     baseline = None
     core = None
-    contract_hash = None
+    contract_file = None
     if type(manifest) is dict:
         _scan_manifest(events, manifest)
+    elif error is None:
+        _scan_value(events, manifest, "manifest")
     if error:
         events.add("integrity", error, "manifest")
         events.incomplete("integrity", "checks.integrity")
@@ -266,7 +312,7 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     elif type(expected_contract_sha256) is not str or SHA256.fullmatch(expected_contract_sha256) is None:
         events.add("contract", "CONTRACT_PIN_INVALID", "contract")
     elif core is not None:
-        baseline, contract_hash = _load_pinned_contract(manifest_path, manifest, core, contract_path,
+        baseline, contract_file = _load_pinned_contract(manifest_path, manifest, core, contract_path,
                                                         expected_contract_sha256, events)
     for role, records in rows.items():
         for line, row in records:
@@ -281,11 +327,39 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
         events.incomplete("pii", "checks.pii")
     if core is None and not error:
         events.incomplete("integrity", "checks.integrity")
-    complete_rows = {
-        role: records for role, records in rows.items() if len(records) == core["counts"][role]
-    }
+    invalid_tables = {
+        issue["location"].partition("[")[0] for issue in core["issues"] if issue["code"] == "SCHEMA"
+    } if core else set()
+    complete_rows = {role: records for role, records in rows.items()
+                     if role not in invalid_tables and len(records) == core["counts"][role]}
     check_contract(baseline, columns, complete_rows, events=events)
-    return events.report(core["manifest_sha256"] if core else None, contract_hash), None
+    report = events.report(core["manifest_sha256"] if core else None, contract_file.sha256 if contract_file else None)
+    if report["status"] != "PASS":
+        return report, None
+    manifest_path = manifest_path.absolute()
+    root = manifest_path.parent
+    cases = root / manifest["cases"]["path"]
+    gold = root / manifest["gold"]["path"]
+    files = [ObservedFile(manifest_path, core["manifest_sha256"], len(raw), SMALL_LIMIT), contract_file]
+    for item in core["files"]:
+        path = root / item["path"]
+        limit = RECORD_LIMIT if path in (cases, gold) else SMALL_LIMIT
+        files.append(ObservedFile(path, item["sha256"], item["bytes"], limit))
+    return report, V2Snapshot(tuple(files), cases)
+
+
+def read_v2_snapshot(context: V2Snapshot) -> list[dict]:
+    """Export only cases from privately observed, consistently reread input bytes."""
+    case_bytes = None
+    for observed in context.files:
+        raw = safe_read(observed.path, observed.limit)
+        if len(raw) != observed.size or hashlib.sha256(raw).hexdigest() != observed.sha256:
+            raise ValueError("SNAPSHOT_CHANGED")
+        if observed.path == context.cases:
+            case_bytes = raw
+    if case_bytes is None:
+        raise ValueError("SNAPSHOT_CHANGED")
+    return [strict_json(line, capture_numbers=True) for line in _jsonl_lines(case_bytes)]
 
 
 def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected_hash, events):
@@ -319,7 +393,7 @@ def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected
     if baseline.dataset_id != manifest.get("dataset_id"):
         events.add("contract", "CONTRACT_DATASET_MISMATCH", "contract")
         return None, None
-    return baseline, digest
+    return baseline, ObservedFile(path.absolute(), digest, len(raw), SMALL_LIMIT)
 
 
 def _scan_value(events, value, location, kind=None):
@@ -548,10 +622,9 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
     creators_by_case = {}
     groups = {}
     inputs = {}
-    extension = " attributes" if v2 else ""
     for index, case in records.get("cases", []):
         location = f"cases[{index}]"
-        if not _keys(case, "case_id group_id split source_ids input created_by" + extension):
+        if not _keys(case, "case_id group_id split source_ids input created_by", ignore_attributes=v2):
             cases_complete = False
             issue("SCHEMA", location, "Case fields must match schema v1 exactly.")
             continue
@@ -587,7 +660,7 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
     gold_ids = set()
     for index, gold in records.get("gold", []):
         location = f"gold[{index}]"
-        if not _keys(gold, "case_id expected review_status reviewed_by" + extension):
+        if not _keys(gold, "case_id expected review_status reviewed_by", ignore_attributes=v2):
             gold_complete = False
             issue("SCHEMA", location, "Gold fields must match schema v1 exactly.")
             continue

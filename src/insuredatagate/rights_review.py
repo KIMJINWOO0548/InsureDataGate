@@ -52,7 +52,7 @@ def review_rights(manifest_path: Path, records_path: Path, purpose: str) -> dict
         schema_version=REVIEW_SCHEMA, purpose=purpose, status='UNAVAILABLE', reason='GATE_BLOCKED',
         snapshot=None, records_sha256=None, counts=None, sources=[],
     )
-    gate = validator.verify(manifest_path)
+    gate = validator.require_v1(validator.verify(manifest_path))
     if gate['status'] != 'PASS':
         return report
     try:

@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .validator import read_snapshot, verify
+from .validator import read_snapshot, require_v1, verify
 
 
 def _projection(snapshot: dict) -> dict:
@@ -57,7 +57,7 @@ def _compare(baseline_path: Path, candidate_path: Path) -> tuple[dict, dict]:
     }
     projections = {}
     for name, path in (("baseline", baseline_path), ("candidate", candidate_path)):
-        gate = verify(path)
+        gate = require_v1(verify(path))
         side = {key: gate[key] for key in ("status", "dataset_id", "version", "manifest_sha256", "counts")}
         side["content_sha256"] = None
         result[name] = side
