@@ -9,6 +9,7 @@ import re
 import stat
 import unicodedata
 
+from .data_contract import ContractError, JsonNumber, check_contract, parse_columns, parse_contract
 from .report_v2 import EventCollector
 
 
@@ -30,7 +31,7 @@ def _unicode_valid(value):
     return not isinstance(value, float) or math.isfinite(value)
 
 
-def strict_json(raw: bytes):
+def strict_json(raw: bytes, *, capture_numbers=False):
     """Parse UTF-8 JSON without duplicate keys, BOMs, nonfinite values or surrogates."""
     def pairs(items):
         result = {}
@@ -43,8 +44,28 @@ def strict_json(raw: bytes):
     def constant(_value):
         raise ValueError("Nonfinite JSON value")
 
+    def number(lexeme, integer):
+        exponent = lexeme.lower().partition("e")[2]
+        if len(lexeme) > 128 or (exponent and abs(int(exponent)) > 10000):
+            raise ValueError("JSON number exceeds bounds")
+        return JsonNumber(lexeme, integer)
+
+    def check_depth(value, depth):
+        if depth > 32:
+            raise ValueError("JSON nesting exceeds bounds")
+        if type(value) is dict:
+            for child in value.values():
+                check_depth(child, depth + 1)
+        elif type(value) is list:
+            for child in value:
+                check_depth(child, depth + 1)
+
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant)
+        hooks = {"parse_int": lambda text: number(text, True),
+                 "parse_float": lambda text: number(text, False)} if capture_numbers else {}
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant, **hooks)
+        if capture_numbers:
+            check_depth(value, 1)
         if not _unicode_valid(value):
             raise ValueError("Invalid JSON text")
         return value
@@ -193,7 +214,7 @@ def verify(manifest_path: Path, *, contract_path: Path | None = None,
         if explicit_v2 and not _local_v2_path(manifest_path):
             raise ValueError("Local path required")
         raw = safe_read(manifest_path, SMALL_LIMIT)
-        manifest = strict_json(raw)
+        manifest = strict_json(raw, capture_numbers=explicit_v2)
     except (ValueError, TypeError):
         error = "FILE_READ" if raw is None else "INVALID_JSON"
     if explicit_v2 or (type(manifest) is dict and manifest.get("schema_version") == MANIFEST_V2):
@@ -209,28 +230,72 @@ def _local_v2_path(path):
 
 def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256):
     events = EventCollector()
+    rows = {}
+    columns = None
+    baseline = None
+    core = None
+    contract_hash = None
     if error:
         events.add("integrity", error, "manifest")
         events.incomplete("integrity", "checks.integrity")
     elif type(manifest) is not dict or manifest.get("schema_version") != MANIFEST_V2:
         events.add("integrity", "V2_MANIFEST_REQUIRED", "manifest")
     elif contract_path is not None and expected_contract_sha256 is not None:
-        core = _verify_loaded(manifest_path, raw, manifest, None, v2=True)
+        core = _verify_loaded(manifest_path, raw, manifest, None, v2=True, observed_rows=rows)
         for issue in core["issues"]:
             if issue["code"] == "CHECK_NOT_RUN":
                 events.incomplete("integrity", issue["location"])
             else:
                 events.add("integrity", issue["code"], issue["location"])
+        try:
+            columns = parse_columns(manifest.get("columns"))
+        except ContractError as exc:
+            events.add("contract", exc.code, "manifest.columns")
     if contract_path is None or expected_contract_sha256 is None:
         events.add("contract", "CONTRACT_REQUIRED", "contract")
     elif type(expected_contract_sha256) is not str or SHA256.fullmatch(expected_contract_sha256) is None:
         events.add("contract", "CONTRACT_PIN_INVALID", "contract")
-    events.incomplete("contract", "checks.contract")
+    elif core is not None:
+        baseline, contract_hash = _load_pinned_contract(manifest_path, manifest, core, contract_path,
+                                                        expected_contract_sha256, events)
+    check_contract(baseline, columns, rows, events=events)
     events.incomplete("pii", "checks.pii")
-    return events.report(), None
+    return events.report(core["manifest_sha256"] if core else None, contract_hash), None
 
 
-def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False):
+def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected_hash, events):
+    try:
+        path = Path(contract_path)
+        if not _local_v2_path(path):
+            raise ValueError("Local path required")
+        raw = safe_read(path, SMALL_LIMIT)
+        identity = os.path.normcase(str(path.resolve()))
+        manifest_identity = os.path.normcase(str(manifest_path.resolve()))
+        if identity == manifest_identity or any(
+            identity == os.path.normcase(str((manifest_path.parent / item["path"]).resolve()))
+            for item in core["files"]
+        ):
+            events.add("contract", "CONTRACT_ROLE_CONFLICT", "contract")
+            return None, None
+    except (TypeError, ValueError, OSError, RuntimeError):
+        events.add("contract", "CONTRACT_READ", "contract")
+        return None, None
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != expected_hash:
+        events.add("contract", "CONTRACT_PIN_MISMATCH", "contract")
+        return None, None
+    try:
+        baseline = parse_contract(strict_json(raw, capture_numbers=True))
+    except ValueError:
+        events.add("contract", "CONTRACT_INVALID", "contract")
+        return None, None
+    if baseline.dataset_id != manifest.get("dataset_id"):
+        events.add("contract", "CONTRACT_DATASET_MISMATCH", "contract")
+        return None, None
+    return baseline, digest
+
+
+def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_rows=None):
     report = {
         "schema_version": "insuredatagate.report.v1",
         "status": "BLOCK",
@@ -333,6 +398,8 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False):
         report["files"].append({"path": ref["path"], "sha256": digest, "bytes": len(file_raw)})
         if digest != ref["sha256"]:
             issue("HASH_MISMATCH", location, "Declared SHA-256 does not match file bytes.")
+            if v2:
+                continue
         if role == "source":
             try:
                 text = file_raw.decode("utf-8")
@@ -348,7 +415,7 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False):
         rows = []
         for index, line in enumerate(lines, 1):
             try:
-                row = strict_json(line)
+                row = strict_json(line, capture_numbers=v2)
                 if type(row) is not dict:
                     raise ValueError("Object required")
                 rows.append((index, row))
@@ -356,6 +423,8 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False):
                 issue("INVALID_JSONL", f"{role}[{index}]", "Each line must be one strict UTF-8 JSON object.")
         report["counts"][role] = len(lines)
         records[role] = rows
+        if observed_rows is not None and len(rows) == len(lines):
+            observed_rows[role] = rows
 
     if not sources_complete:
         issue("CHECK_NOT_RUN", "checks.source_references",
