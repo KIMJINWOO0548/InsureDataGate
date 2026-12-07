@@ -1,5 +1,19 @@
 # Verification record
 
+## v2 offline security and data contract gates — 2026-12-07 KST
+
+Implementation commit `9ae381bd83d2c50fe05c98acf049e703bb58d608` on `codex/insuredatagate-v2`. The implementation followed [the v2 plan](docs/superpowers/plans/2026-12-07-insuredatagate-v2-implementation.md). The new dispatch, data contract, PII, CLI and Windows parser tests each failed before their corresponding implementation. Additional tests reproduced and verified the fixes for incomplete profiles, source coordinates, grouped PAN boundaries, and nonlocal report and export destinations.
+
+| Check | Observed result |
+| --- | --- |
+| Windows/Python 3.12.10 `python -m unittest discover -s tests -v` | 239 tests ran, 224 passed, 15 skipped, exit 0. The existing v1 demo check and comparison independently returned PASS. |
+| Static checks | `actionlint`, `git diff --check`, and repository Ruff `F,E9` passed. Ruff lint and formatting passed for the new v2 Python files. The full Ruff lint comparison against `d13944e` found 67 remaining diagnostics versus 69 at baseline and no new file/rule occurrences. |
+| Windows v2 report parser | `dotnet run --project tests/windows/ReportParserSmoke` passed. The parser also round-tripped four actual CLI reports from temporary synthetic fixtures. |
+| Local Windows x64 ZIP | Built and extracted with the cached .NET Desktop Runtime 10.0.15 and bundled Python 3.12.10. The runtime override was local to verification. The ZIP was 75,497,301 bytes, SHA-256 `c2771b0bcf19cf7564e5e3bdc094f498f17a935d289bf695226cb3fce97a0ace`. |
+| Bundled CLI | For the Unicode-path and CRLF fixture, `check` and `export-inputs` both exited 0. For the PII, malformed-input and NULL-cap fixtures both commands exited 1. Export used the three allowlisted keys. An existing output survived exit 2 with identical bytes. |
+| Native WPF from the extracted ZIP | The reviewed contract and its pin enabled a live PASS and a new export identical to the bundled CLI export, with exactly the three allowlisted keys. Reopening the saved report displayed archived PASS and disabled export. Both saved SHA-256 fields were null. The PII fixture showed BLOCK, the masking token and a generated source line, with export disabled and the synthetic canary absent from the UI tree. Esc cancelled an active scan of a 13-source synthetic fixture and left export disabled. A fresh retry passed, then clearing the selected contract required rechecking and disabled export. |
+| GitHub Actions | [Verify #38](https://github.com/KIMJINWOO0548/InsureDataGate/actions/runs/47767921582) completed successfully at the implementation commit. All five Python matrix legs, browser and package jobs passed. The Windows log records 239 passing tests with zero skips and a passing .NET parser step. |
+
 ## Checked-report context integrity — 2026-11-09 UTC
 
 Independent change on accessible remote `improve/competitive-depth-20261106`,
