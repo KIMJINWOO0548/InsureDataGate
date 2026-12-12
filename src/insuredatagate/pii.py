@@ -32,6 +32,18 @@ _ACCOUNT_LABEL = re.compile(
     r"(?<!\w)(?i:계좌번호|account_no|account_num|bank_account) *[:=] *"
 )
 _ACCOUNT_VALUE = re.compile(r"[0-9]{1,20}(?:-[0-9]{1,20}){0,19}(?!\d|-\d)")
+# Only an explicit account label admits single-space groups. A following
+# number extends the run unless it starts a separate amount or date.
+_CURRENCY = r"(?:[천만억]?원|달러|(?i:KRW|USD))\b"
+_SEPARATE_NUMBER = (
+    rf"[0-9]{{1,20}}(?:[.,]\d| *{_CURRENCY})"
+    r"|[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}(?!\d)"
+)
+_ACCOUNT_SPACED = re.compile(
+    r"[0-9]{2,6}(?: [0-9]{2,6}){1,4}"
+    rf"(?!\d|[,./-]\d| *{_CURRENCY})"
+    rf"(?:(?! \d)|(?= (?:{_SEPARATE_NUMBER})))"
+)
 _ACCOUNT_GROUPS = re.compile(r"(?<!\d)(?<!\d-)[0-9]{2,6}(?:-[0-9]{2,6}){1,4}(?!\d|-\d)")
 _EMAIL_ATOM = r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+"
 _EMAIL_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
@@ -153,7 +165,9 @@ def _labeled_cards(line: str) -> Iterator[_Occurrence]:
 
 def _labeled_accounts(line: str) -> Iterator[_Occurrence]:
     for label in _ACCOUNT_LABEL.finditer(line):
-        match = _ACCOUNT_VALUE.match(line, label.end())
+        match = _ACCOUNT_SPACED.match(line, label.end()) or _ACCOUNT_VALUE.match(
+            line, label.end()
+        )
         if match and 8 <= len(match.group().translate(_NUMBER_SEPARATORS)) <= 20:
             yield _Occurrence(match.start(), match.end(), _UNMASKED["KR_ACCOUNT"])
 
