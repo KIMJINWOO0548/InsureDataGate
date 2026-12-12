@@ -11,7 +11,9 @@ import zipfile
 from pathlib import Path
 
 GATE_MODULES = (
+    "change_html.py",
     "data_contract.py",
+    "gate_changes.py",
     "gate_html.py",
     "pii.py",
     "report_v2.py",
@@ -42,16 +44,10 @@ def check_gate_demo(run, cli, demo, temp):
             1,
         ),
     )
+    manifest = demo / "manifest.json"
     for name, pin, expected in scenarios:
-        args = (
-            cli,
-            "check",
-            demo / "manifest.json",
-            "--contract",
-            demo / f"{name}.json",
-            "--contract-sha256",
-            pin,
-        )
+        contract = ("--contract", demo / f"{name}.json", "--contract-sha256", pin)
+        args = (cli, "check", manifest, *contract)
         report = json.loads(run(*args, "--json", expected=expected).stdout)
         verdict = "BLOCK" if expected else "PASS"
         assert report["schema_version"] == "insuredatagate.report.v2"
@@ -69,6 +65,24 @@ def check_gate_demo(run, cli, demo, temp):
         else:
             assert report["contract_sha256"] == pin
             assert "CONTRACT_NULL_SPIKE" not in page
+
+        comparison_path = temp / f"gate-comparison-{name}.html"
+        comparison = (cli, "compare-gates", manifest, manifest, *contract)
+        result = run(
+            *comparison, "--json", "--html", comparison_path, expected=expected
+        )
+        delta = json.loads(result.stdout)
+        assert delta["schema_version"] == "insuredatagate.gate-comparison.v1"
+        assert delta["status"] == verdict
+        assert delta["comparison"] == ("PARTIAL" if expected else "COMPLETE")
+        rows = {row["code"]: row for row in delta["rows"]}
+        assert rows["CONTRACT_COLUMN_ADDED"]["change"] == "UNCHANGED"
+        if expected:
+            assert rows["CONTRACT_NULL_SPIKE"]["change"] == "WITHHELD"
+            assert rows["CONTRACT_NULL_SPIKE"]["delta"] is None
+        page = comparison_path.read_text(encoding="utf-8")
+        assert "Content-Security-Policy" in page and 'data-change="UNCHANGED"' in page
+        assert pin not in result.stdout + result.stderr + page
 
 
 def main() -> None:
@@ -193,7 +207,7 @@ def main() -> None:
         run(cli, "review-facts", manifest, "--profile", "disclosure-facts.v1", expected=1)
         run(cli, "review-facts", manifest, "--profile", "unknown", expected=2)
     print(
-        "PASS: wheel/sdist contents, isolated offline wheel install, entrypoints, demo, gold-free export, comparison, offline HTML, output preservation, installed disclosure fact-review API/CLI, v2 PASS and BLOCK JSON/HTML"
+        "PASS: wheel/sdist contents, isolated offline wheel install, entrypoints, demo, gold-free export, comparison, offline HTML, output preservation, installed disclosure fact-review API/CLI, v2 check and compare-gates PASS and BLOCK JSON/HTML"
     )
 
 

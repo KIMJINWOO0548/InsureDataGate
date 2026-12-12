@@ -2,12 +2,70 @@
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_report_browser import ROOT, keyboard_activate, require
+
+sys.path.insert(0, str(ROOT))
+FITS = "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+
+
+def comparison_pages(temp):
+    from tests.test_v2_contract_integration import V2Fixture
+
+    for side in ("base", "candidate"):
+        (temp / side).mkdir()
+    base, candidate = V2Fixture(temp / "base"), V2Fixture(temp / "candidate")
+    marker = "browser-comparison@example.invalid"
+    base.source.write_text(marker, encoding="utf-8")
+    base.save()
+    candidate.gold[0]["reviewed_by"] = candidate.cases[0]["created_by"]
+    candidate.manifest["version"] = "next"
+    candidate.save()
+    require(base.verify()["counts"] == {"PII_UNMASKED": 1}, "Unexpected base gate")
+    require(
+        candidate.verify()["counts"] == {"SELF_REVIEW": 1}, "Unexpected candidate gate"
+    )
+
+    for name, pin in (("turnover", base.pin), ("invalid-pin", "0" * 64)):
+        path = temp / f"{name}.html"
+        run = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "insuredatagate",
+                "compare-gates",
+                base.path,
+                candidate.path,
+                "--contract",
+                base.contract_path,
+                "--contract-sha256",
+                pin,
+                "--html",
+                path,
+            ],
+            env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"},
+            cwd=ROOT,
+            capture_output=True,
+            check=False,
+            timeout=90,
+        )
+        require(
+            run.returncode == 1 and path.is_file(), f"{name} CLI must write BLOCK HTML"
+        )
+        require(
+            all(
+                marker.encode() not in body
+                for body in (run.stdout, run.stderr, path.read_bytes())
+            ),
+            "Comparison exposed source text",
+        )
+        yield name, None, path
 
 
 def reports():
@@ -49,11 +107,48 @@ def reports():
     yield "noisy", events.report()
 
 
+def check_comparison(page, name):
+    held = name == "invalid-pin"
+    title = "비교 보류" if held else "검사 결과 비교"
+    require(
+        page.locator("header h1").all_inner_texts() == [title], "Wrong comparison title"
+    )
+    if held:
+        require(
+            not page.locator("[data-change]").count(), "Invalid pin produced changes"
+        )
+        return
+
+    target = "#change-SELF_REVIEW"
+    require(
+        page.locator(f'details{target}[data-change="NEW"]').count() == 1
+        and page.locator('details#change-PII_UNMASKED[data-change="ABSENT"]').count()
+        == 1,
+        "Equal totals concealed blocker turnover",
+    )
+    require(
+        page.locator("header a").first.get_attribute("href") == target,
+        "First action must lead to the new blocker",
+    )
+    keyboard_activate(page, f'header a[href="{target}"]')
+    require(page.locator(f"{target}:target").count() == 1, "Missing rule destination")
+    summary = page.locator(f"{target} > summary:focus")
+    if not summary.count():
+        page.keyboard.press("Tab")
+    require(summary.count() == 1, "Rule summary not keyboard reachable")
+    page.keyboard.press("Enter")
+    require(page.locator(f"{target}[open]").count() == 1, "New rule did not expand")
+    require(page.evaluate(FITS), "Expanded comparison overflow")
+
+
 def check_page(page, name, report):
     require(page.locator("html").get_attribute("lang") == "ko", "Wrong report language")
     require(
-        report["status"] in page.locator("header strong").all_inner_texts(),
-        "Missing verdict",
+        page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute(
+            "content"
+        )
+        == "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        "Missing offline policy",
     )
     require(
         not page.locator('script,iframe,object,embed,a:not([href^="#"])').count(),
@@ -63,10 +158,14 @@ def check_page(page, name, report):
         not page.evaluate("performance.getEntriesByType('resource').length"),
         "External resources",
     )
-    fits = (
-        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    require(page.evaluate(FITS), "Horizontal overflow")
+    if report is None:
+        check_comparison(page, name)
+        return
+    require(
+        report["status"] in page.locator("header strong").all_inner_texts(),
+        "Missing verdict",
     )
-    require(page.evaluate(fits), "Horizontal overflow")
     require(
         page.locator('article[id^="rule-"]').count() == len(report["counts"]),
         "Rule count mismatch",
@@ -105,7 +204,7 @@ def check_page(page, name, report):
             and "cases[199].input" in extra.inner_text(),
             "Missing retained locations",
         )
-        require(page.evaluate(fits), "Expanded locations overflow")
+        require(page.evaluate(FITS), "Expanded locations overflow")
         page.keyboard.press("Enter")
         require(not extra.evaluate("el => el.open"), "Could not collapse locations")
 
@@ -115,17 +214,20 @@ def run(channel, output, evidence):
 
     from insuredatagate.reporting import render_html
 
-    with sync_playwright() as playwright, TemporaryDirectory() as temp:
-        browser = playwright.chromium.launch(channel=channel, headless=True)
-        evidence["browser"] = browser.version
+    with TemporaryDirectory() as temp, sync_playwright() as playwright:
+        documents = list(comparison_pages(Path(temp)))
         for name, report in reports():
             path = Path(temp) / f"{name}.html"
             path.write_text(render_html(report), encoding="utf-8")
+            documents.append((name, report, path))
+        browser = playwright.chromium.launch(channel=channel, headless=True)
+        evidence["browser"] = browser.version
+        for name, report, path in documents:
             for width, height in ((320, 640), (375, 812), (1280, 900)):
                 artifact = f"{name}-{width}x{height}.png"
                 step = {
                     "artifact": artifact,
-                    "verdict": report["status"],
+                    "verdict": "BLOCK" if report is None else report["status"],
                     "passed": False,
                 }
                 evidence["observations"].append(step)
@@ -164,7 +266,7 @@ def main():
     try:
         run(args.channel, output, evidence)
         evidence["status"] = "pass"
-    except (AssertionError, Error, OSError) as exc:
+    except (AssertionError, Error, OSError, subprocess.TimeoutExpired) as exc:
         evidence["failure"] = (
             str(exc) if isinstance(exc, AssertionError) else type(exc).__name__
         )
