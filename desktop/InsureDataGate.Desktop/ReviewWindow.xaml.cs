@@ -31,6 +31,7 @@ public partial class ReviewWindow : Window
     // A recheck can use a live selection but never a path recovered from an archive.
     private string? liveManifest;
     private ExportInput? liveExport;
+    private (ContractInput Contract, RecheckSummary Summary)? liveComparison;
     private ICollectionView? findings;
     private int findingTotal;
     private int inspectionGeneration;
@@ -50,7 +51,7 @@ public partial class ReviewWindow : Window
 
     private async Task Recheck()
     {
-        if (!IsBusy && liveManifest is { } manifest) await CheckManifest(manifest);
+        if (!IsBusy && liveManifest is { } manifest) await CheckManifest(manifest, recheck: true);
     }
 
     private void OnSelectContract(object sender, RoutedEventArgs e)
@@ -137,6 +138,12 @@ public partial class ReviewWindow : Window
             FindingSearch.Focus();
             FindingSearch.SelectAll();
         }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.D && ChangesTab.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            ChangesTab.IsSelected = true;
+            RuleChanges.Focus();
+        }
     }
 
     private void OnZoom(object sender, SelectionChangedEventArgs e)
@@ -209,11 +216,33 @@ public partial class ReviewWindow : Window
         if (dialog.ShowDialog(this) == true) await CheckManifest(dialog.FileName);
     }
 
-    private async Task CheckManifest(string path)
+    private RecheckSummary? BeginInspection(string path, ContractInput contract, bool recheck)
+    {
+        var prior = recheck && path == liveManifest && liveComparison is { } previous &&
+            contract == previous.Contract ? previous.Summary : null;
+        ClearResult();
+        return prior;
+    }
+
+    private void CompleteInspection(string json, string path, int exitCode, ContractInput contract, RecheckSummary? prior)
+    {
+        ShowReport(json, path, isSaved: false, exitCode, contract);
+        if (liveComparison is not { } current || prior is null) return;
+        var changes = current.Summary.Compare(prior);
+        ChangeSummary.Text = changes.Summary;
+        ChangeGates.Text = changes.Gates;
+        RuleChanges.ItemsSource = changes.Rows;
+        ChangesTab.Visibility = Visibility.Visible;
+        ChangesTab.IsSelected = true;
+        if (changes.Rows.Length > 0) RuleChanges.SelectedIndex = 0;
+        UpdateDetails();
+    }
+
+    private async Task CheckManifest(string path, bool recheck = false)
     {
         if (!CanDiscard()) return;
         var contract = SelectedContract();
-        ClearResult();
+        var prior = BeginInspection(path, contract, recheck);
         if (contract.Requested && !IsLocalFixedPath(path))
         {
             Status.Text = "로컬 고정 드라이브에서 매니페스트를 선택하세요.";
@@ -230,7 +259,7 @@ public partial class ReviewWindow : Window
             var check = await RunChecker(path, contract, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if (generation == inspectionGeneration)
-                ShowReport(check.Json, path, isSaved: false, check.ExitCode, contract);
+                CompleteInspection(check.Json, path, check.ExitCode, contract, prior);
         }
         catch (OperationCanceledException) { Status.Text = "검사가 중단됐습니다. 다시 검사하려면 매니페스트를 여세요."; }
         catch (Exception error) when (error is IOException or JsonException or InvalidDataException or Win32Exception or DecoderFallbackException)
@@ -434,6 +463,7 @@ public partial class ReviewWindow : Window
     private void ClearResult()
     {
         inspectionGeneration++;
+        ResetComparison();
         reportJson = null;
         verdict = null;
         snapshot = null;
@@ -545,6 +575,10 @@ public partial class ReviewWindow : Window
         }
 
         v2Report = true;
+        if (!isSaved && contract is { Path: not null, ExpectedSha256: { } pin } &&
+            contract == SelectedContract() && InspectionReportV2.IsHash(pin) &&
+            RecheckSummary.Capture(report) is { } summary)
+            liveComparison = (contract, summary);
         reportJson = report.ToArchiveJson();
         verdict = report.Status;
         unsaved = !isSaved;
@@ -619,9 +653,39 @@ public partial class ReviewWindow : Window
 
     private void OnSelection(object sender, SelectionChangedEventArgs e) => UpdateDetails();
 
+    private void ResetComparison()
+    {
+        liveComparison = null;
+        if (ChangesTab.IsSelected) IssuesTab.IsSelected = true;
+        ChangesTab.Visibility = Visibility.Collapsed;
+        RuleChanges.ItemsSource = null;
+        ChangeSummary.Text = ChangeGates.Text = "";
+    }
+
+    private void OnOpenCurrentRule(object sender, RoutedEventArgs e)
+    {
+        if (!ChangesTab.IsSelected || RuleChanges.SelectedItem is not RuleChange { After: > 0 } current) return;
+        IssuesTab.IsSelected = true;
+        GateFilter.SelectedIndex = SeverityFilter.SelectedIndex = 0;
+        FindingSearch.Text = current.Code;
+        Issues.Focus();
+    }
+
     private void UpdateDetails()
     {
         if (Details is null) return;
+        bool comparing = ChangesTab.IsSelected;
+        EvidenceHeading.Text = comparing ? "직전 검사와 비교" : "검사 근거와 조치";
+        OpenCurrentRule.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
+        OpenCurrentRule.IsEnabled = comparing && RuleChanges.SelectedItem is RuleChange { After: > 0 };
+        if (comparing)
+        {
+            const string scope = "같은 매니페스트와 계약으로 실행한 직전 검사와 비교합니다. 위치가 생략된 건도 포함합니다. 개별 행의 변경 여부는 추적하지 않습니다.";
+            string reason = RuleChanges.SelectedItem is RuleChange change ? change.Evidence() : "비교할 규칙이 없습니다.";
+            Details.Text = $"{reason}\n\n{scope}\n\n이 비교는 보고서에 저장되지 않습니다.";
+            Details.ScrollToHome();
+            return;
+        }
         var evidence = ResultsTabs.SelectedIndex == 0 && Issues?.SelectedItem is ReviewItem issue
             ? v2Report ? issue.Evidence() : $"입력 위치  {issue.Location}\n규칙  {issue.Code} · {issue.Kind}\n\n{issue.Message}"
             : ResultsTabs.SelectedIndex == 1 && Files?.SelectedItem is CheckedFile file
@@ -654,6 +718,7 @@ public partial class ReviewWindow : Window
 
     private void InvalidateExport()
     {
+        ResetComparison();
         liveExport = null;
         ExportButton.IsEnabled = false;
         ValidationState.Text = $"이전 {verdict}";

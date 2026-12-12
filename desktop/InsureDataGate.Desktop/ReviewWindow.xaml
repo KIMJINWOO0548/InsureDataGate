@@ -101,6 +101,23 @@
         <DataTrigger Binding="{Binding Severity}" Value="WARN"><Setter Property="Foreground" Value="{StaticResource Warning}"/></DataTrigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="CountHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+      <Setter Property="HorizontalContentAlignment" Value="Right"/>
+    </Style>
+    <Style x:Key="Count" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+      <Setter Property="TextAlignment" Value="Right"/>
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+    <Style x:Key="Change" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Emphasis}" Value="FAIL"><Setter Property="Foreground" Value="{StaticResource Blocked}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Emphasis}" Value="WARN"><Setter Property="Foreground" Value="{StaticResource Warning}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Emphasis}" Value="INFO"><Setter Property="Foreground" Value="{StaticResource Teal}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Label}" Value="보류"><Setter Property="Foreground" Value="{StaticResource Warning}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Label}" Value="동일"><Setter Property="Foreground" Value="{StaticResource Muted}"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="Label" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{StaticResource Muted}"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
@@ -284,13 +301,37 @@
               </DataGrid.Columns>
             </DataGrid>
           </TabItem>
+          <TabItem x:Name="ChangesTab" Header="재검사 비교" Visibility="Collapsed"
+                   AutomationProperties.AcceleratorKey="Ctrl+D" ToolTip="직전 검사와 비교 (Ctrl+D)">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Background="#F4F7F6" Padding="12,10">
+                <StackPanel>
+                  <TextBlock x:Name="ChangeSummary" TextWrapping="Wrap" FontWeight="Bold" AutomationProperties.LiveSetting="Polite"/>
+                  <TextBlock x:Name="ChangeGates" Style="{StaticResource Label}" FontWeight="Normal" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+              <DataGrid x:Name="RuleChanges" SelectionChanged="OnSelection" AutomationProperties.Name="규칙별 전체 건수 비교"
+                        FontWeight="Normal" Background="White">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="규칙" Binding="{Binding Code}" Width="2.6*" MinWidth="146" ElementStyle="{StaticResource Cell}"/>
+                  <DataGridTextColumn Header="직전" Binding="{Binding Before, StringFormat=N0, TargetNullValue=—}" Width="1*" MinWidth="60"
+                                      HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
+                  <DataGridTextColumn Header="이번" Binding="{Binding After, StringFormat=N0, TargetNullValue=—}" Width="1*" MinWidth="60"
+                                      HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
+                  <DataGridTextColumn Header="변화" Binding="{Binding Label}" Width="1*" MinWidth="68" ElementStyle="{StaticResource Change}"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </TabItem>
         </TabControl>
         <GridSplitter x:Name="Splitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" AutomationProperties.Name="상세 패널 너비"/>
         <Border x:Name="EvidencePanel" Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="White">
           <DockPanel>
             <Border DockPanel.Dock="Top" Padding="16,10" Background="#E4EDEB">
-              <TextBlock Text="검사 근거와 조치" FontWeight="Bold"/>
+              <TextBlock x:Name="EvidenceHeading" Text="검사 근거와 조치" FontWeight="Bold"/>
             </Border>
+            <Button x:Name="OpenCurrentRule" DockPanel.Dock="Bottom" Visibility="Collapsed" Click="OnOpenCurrentRule"
+                    Style="{StaticResource Action}" Content="현재 검사 항목에서 보기" Margin="14,0,14,12"/>
             <TextBox x:Name="Details" Text="목록에서 검사 항목이나 확인한 파일을 선택하세요."
                      Foreground="{StaticResource Ink}" Margin="14,12,8,12"
                      AutomationProperties.Name="선택한 항목의 근거" TextWrapping="Wrap" AcceptsReturn="True"

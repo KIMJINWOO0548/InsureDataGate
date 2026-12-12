@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using InsureDataGate.Desktop;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static void Main(string[] args)
@@ -89,6 +89,7 @@ internal static class Program
               Control<TextBlock>(window, "ValidationState").Text.Contains("보관"),
             "Changing a contract cannot activate or re-label an archive.");
         if (args is [.., "--demo", var demo]) ExerciseGateDemo(window, demo, folder);
+        ExerciseRechecks(folder);
         Console.WriteLine("Workspace smoke passed.");
     }
 
@@ -146,7 +147,7 @@ internal static class Program
             Check(area.ActualHeight >= 210 && Control<TextBox>(window, "Details").ActualHeight > 100,
                 "Review and evidence must remain readable.");
             var grid = Control<DataGrid>(window, "Issues");
-            if (grid.Items.Count > 0)
+            if (grid.Items.Count > 0 && Control<TabItem>(window, "IssuesTab").IsSelected)
                 Check(grid.Columns[1].ActualWidth >= 160 && grid.Columns[2].ActualWidth >= 120 &&
                       grid.Columns.Sum(column => column.ActualWidth) > grid.ActualWidth * .85,
                     "Rule and location columns must fill the grid.");
