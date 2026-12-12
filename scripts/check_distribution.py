@@ -2,14 +2,73 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
-import sys
 import tarfile
 import tempfile
 import tomllib
 import venv
 import zipfile
+from pathlib import Path
+
+GATE_MODULES = (
+    "data_contract.py",
+    "gate_html.py",
+    "pii.py",
+    "report_v2.py",
+    "review_v2.py",
+)
+GATE_DEMO = "examples/gate-demo"
+GATE_FILES = (
+    "README.md",
+    "cases.jsonl",
+    "contract.json",
+    "contrast.json",
+    "gold.jsonl",
+    "manifest.json",
+    "rules.txt",
+)
+
+
+def check_gate_demo(run, cli, demo, temp):
+    scenarios = (
+        (
+            "contract",
+            "ff4265759022d9fd4caad12aa12cd5d6511c7d80f0a190ca6b04a9bfcf0c3558",
+            0,
+        ),
+        (
+            "contrast",
+            "6f68c2584755e836731b5a25a0838ca4705233939367733f1c06000d19b2e52b",
+            1,
+        ),
+    )
+    for name, pin, expected in scenarios:
+        args = (
+            cli,
+            "check",
+            demo / "manifest.json",
+            "--contract",
+            demo / f"{name}.json",
+            "--contract-sha256",
+            pin,
+        )
+        report = json.loads(run(*args, "--json", expected=expected).stdout)
+        verdict = "BLOCK" if expected else "PASS"
+        assert report["schema_version"] == "insuredatagate.report.v2"
+        assert report["status"] == verdict
+        assert report["checks"]["contract"]["coverage_complete"] is True
+        assert report["counts"]["CONTRACT_COLUMN_ADDED"] == 1
+        output = temp / f"gate-{name}.html"
+        run(*args, "--html", output, expected=expected)
+        page = output.read_text(encoding="utf-8")
+        assert "Content-Security-Policy" in page and verdict in page
+        assert "CONTRACT_COLUMN_ADDED" in page
+        if expected:
+            assert report["counts"]["CONTRACT_NULL_SPIKE"] == 1
+            assert "CONTRACT_NULL_SPIKE" in page and "3 / 30" in page
+        else:
+            assert report["contract_sha256"] == pin
+            assert "CONTRACT_NULL_SPIKE" not in page
 
 
 def main() -> None:
@@ -24,12 +83,34 @@ def main() -> None:
     wheel = output / build_meta.build_wheel(str(output))
     with zipfile.ZipFile(wheel) as archive:
         wheel_names = archive.namelist()
-        for name in ("validator.py", "cli.py", "comparison.py", "reporting.py", "guidance.py", "fact_review.py", "__main__.py", "__init__.py"):
-            assert archive.read("insuredatagate/" + name) == (root / "src" / "insuredatagate" / name).read_bytes()
+        for name in (
+            "validator.py",
+            "cli.py",
+            "comparison.py",
+            "reporting.py",
+            "guidance.py",
+            "fact_review.py",
+            "__main__.py",
+            "__init__.py",
+            *GATE_MODULES,
+        ):
+            assert (
+                archive.read("insuredatagate/" + name)
+                == (root / "src" / "insuredatagate" / name).read_bytes()
+            )
         metadata = archive.read(f"insuredatagate-{version}.dist-info/METADATA")
         assert b"Requires-Dist:" not in metadata
     with tarfile.open(sdist) as archive:
         source_names = ["/".join(item.name.split("/")[1:]) for item in archive.getmembers() if item.isfile()]
+        required = {f"{GATE_DEMO}/{name}" for name in GATE_FILES}
+        required.update(f"src/insuredatagate/{name}" for name in GATE_MODULES)
+        required.add("tests/test_gate_demo.py")
+        assert required <= set(source_names)
+        for member in archive.getmembers():
+            path = member.name.partition("/")[2]
+            if member.isfile() and path in required:
+                with archive.extractfile(member) as stream:
+                    assert stream.read() == (root / path).read_bytes()
     assert {"insuredatagate/validator.py", "insuredatagate/cli.py", "insuredatagate/__main__.py"} <= set(wheel_names)
     assert {"examples/insurance-demo/manifest.json", "docs/CONTRACT.md", "tests/test_cli.py", "scripts/check_distribution.py"} <= set(source_names)
     assert {"VALIDATION.md", "CHANGELOG.md", "docs/FACT_REVIEW.md",
@@ -46,12 +127,25 @@ def main() -> None:
         env.pop("PYTHONPATH", None)
 
         def run(*args, expected=0):
-            result = subprocess.run(list(map(str, args)), cwd=temp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
-            assert result.returncode == expected, (result.returncode, result.stdout, result.stderr)
+            try:
+                result = subprocess.run(
+                    list(map(str, args)),
+                    cwd=temp,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=120,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired, UnicodeError):
+                raise AssertionError("Distribution command unavailable") from None
+            assert result.returncode == expected, (result.returncode, expected)
             return result
 
         run(python, "-m", "pip", "install", "--no-index", "--no-deps", wheel)
         assert version in run(cli, "--version").stdout
+        check_gate_demo(run, cli, root / GATE_DEMO, temp)
         manifest = root / "examples" / "insurance-demo" / "manifest.json"
         report = json.loads(run(cli, "check", manifest, "--json").stdout)
         assert report["status"] == "PASS" and report["counts"]["cases"] == 6
@@ -98,7 +192,9 @@ def main() -> None:
             assert fact_path.read_bytes() == before
         run(cli, "review-facts", manifest, "--profile", "disclosure-facts.v1", expected=1)
         run(cli, "review-facts", manifest, "--profile", "unknown", expected=2)
-    print("PASS: wheel/sdist contents, isolated offline wheel install, entrypoints, demo, gold-free export, comparison, offline HTML, output preservation, installed disclosure fact-review API/CLI")
+    print(
+        "PASS: wheel/sdist contents, isolated offline wheel install, entrypoints, demo, gold-free export, comparison, offline HTML, output preservation, installed disclosure fact-review API/CLI, v2 PASS and BLOCK JSON/HTML"
+    )
 
 
 if __name__ == "__main__":

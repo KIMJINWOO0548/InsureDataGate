@@ -1,0 +1,30 @@
+{"case_id":"guide-01","expected":"발급실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-02","expected":"신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-03","expected":"2영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-04","expected":"발급실, 신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-05","expected":"신청서, 2영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-06","expected":"증빙실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-07","expected":"요청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-08","expected":"3영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-09","expected":"증빙실, 요청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-10","expected":"요청서, 3영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-11","expected":"발송실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-12","expected":"수령 방법 선택서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-13","expected":"4영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-14","expected":"발송실, 수령 방법 선택서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-15","expected":"수령 방법 선택서, 4영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-16","expected":"열람실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-17","expected":"열람 신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-18","expected":"1영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-19","expected":"열람실, 열람 신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-20","expected":"열람 신청서, 1영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-21","expected":"접근성 지원실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-22","expected":"형식 변경 신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-23","expected":"5영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-24","expected":"접근성 지원실, 형식 변경 신청서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-25","expected":"형식 변경 신청서, 5영업일 이내","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-26","expected":"편집실","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-27","expected":"정정 제안서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-28","expected":"기한 미지정","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}
+{"case_id":"guide-29","expected":"편집실, 정정 제안서","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":false}}
+{"case_id":"guide-30","expected":"정정 제안서, 기한 미지정","review_status":"APPROVED","reviewed_by":"demo-reviewer","attributes":{"has_deadline":true}}

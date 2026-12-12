@@ -1,0 +1,67 @@
+{
+  "schema_version": "insuredatagate.contract.v1",
+  "policy_version": "insuredatagate.policy.v1",
+  "dataset_id": "fictional-form-routing",
+  "baseline_release_version": "1.0.0",
+  "tables": {
+    "cases": {
+      "row_count": 30,
+      "columns": {
+        "account_no": {
+          "type": "string",
+          "nullable": false,
+          "pii_kind": "KR_ACCOUNT",
+          "null_count": 0,
+          "max_null_bps": 0
+        },
+        "card_number": {
+          "type": "string",
+          "nullable": false,
+          "pii_kind": "PAN",
+          "null_count": 0,
+          "max_null_bps": 0
+        },
+        "email": {
+          "type": "string",
+          "nullable": false,
+          "pii_kind": "EMAIL",
+          "null_count": 0,
+          "max_null_bps": 0
+        },
+        "mobile": {
+          "type": "string",
+          "nullable": false,
+          "pii_kind": "KR_MOBILE",
+          "null_count": 0,
+          "max_null_bps": 0
+        },
+        "rrn": {
+          "type": "string",
+          "nullable": false,
+          "pii_kind": "KR_RRN",
+          "null_count": 0,
+          "max_null_bps": 0
+        },
+        "channel": {
+          "type": "string",
+          "nullable": true,
+          "pii_kind": null,
+          "null_count": 0,
+          "max_null_bps": 2000
+        }
+      }
+    },
+    "gold": {
+      "row_count": 30,
+      "columns": {
+        "has_deadline": {
+          "type": "boolean",
+          "nullable": false,
+          "pii_kind": null,
+          "null_count": 0,
+          "max_null_bps": 0
+        }
+      }
+    }
+  }
+}

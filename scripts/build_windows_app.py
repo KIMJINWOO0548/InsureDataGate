@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -11,6 +12,21 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'desktop/InsureDataGate.Desktop/InsureDataGate.Desktop.csproj'
 NET_RUNTIME = '10.0.12'
+
+
+def bundle_demo(payload):
+    """Package only the public starter files, never a user's adjacent exports."""
+    source = ROOT / 'examples' / 'gate-demo'
+    target = payload / 'examples' / 'gate-demo'
+    target.mkdir(parents=True)
+    files = ('README.md', 'manifest.json', 'contract.json', 'contrast.json',
+             'cases.jsonl', 'gold.jsonl', 'rules.txt')
+    for path in (source.parent, source, *(source / name for name in files)):
+        if path.is_symlink() or getattr(path.lstat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError('Demo package must not contain links')
+    for name in files:
+        with (source / name).open('rb') as src, (target / name).open('xb') as out:
+            shutil.copyfileobj(src, out)
 
 
 def bundle_checker(payload):
@@ -50,6 +66,7 @@ def main():
                         '--self-contained', 'true', '--no-restore', '-o', str(payload),
                         '-p:DebugType=None', '-p:DebugSymbols=false', *properties], check=True)
         bundle_checker(payload)
+        bundle_demo(payload)
         for source, name in (
             (ROOT / 'LICENSE', 'LICENSE.txt'),
             (ROOT / 'docs/windows-app.md', '사용법.md'),

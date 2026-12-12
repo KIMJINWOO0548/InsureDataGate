@@ -6,6 +6,7 @@ recursive-include docs/images *.png
 include requirements-browser.lock
 include requirements-build.lock
 recursive-include examples *.json *.jsonl *.txt
+include examples/gate-demo/README.md
 recursive-include tests *.py
 recursive-include scripts *.py
 global-exclude *.py[cod]

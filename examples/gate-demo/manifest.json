@@ -1,0 +1,70 @@
+{
+  "schema_version": "insuredatagate.manifest.v2",
+  "dataset_id": "fictional-form-routing",
+  "version": "1.2.0",
+  "synthetic": true,
+  "sources": [
+    {
+      "source_id": "guide",
+      "path": "rules.txt",
+      "sha256": "783ec86ec263bdc73ef2e70fe733e4d2ae5637b39ec911b1a72fde55288fc2e5",
+      "license": "Apache-2.0",
+      "status": "APPROVED",
+      "approved_by": "demo-curator"
+    }
+  ],
+  "cases": {
+    "path": "cases.jsonl",
+    "sha256": "e564b53167843ff6f9027f25f72a505e5acfed8f085669eb5997d39efc7e80c6"
+  },
+  "gold": {
+    "path": "gold.jsonl",
+    "sha256": "527af6d6fb3a0f9ff1705c7d84972057368aab414083266acc53b8c6d02ddf6b"
+  },
+  "columns": {
+    "cases": {
+      "account_no": {
+        "type": "string",
+        "nullable": false,
+        "pii_kind": "KR_ACCOUNT"
+      },
+      "card_number": {
+        "type": "string",
+        "nullable": false,
+        "pii_kind": "PAN"
+      },
+      "email": {
+        "type": "string",
+        "nullable": false,
+        "pii_kind": "EMAIL"
+      },
+      "mobile": {
+        "type": "string",
+        "nullable": false,
+        "pii_kind": "KR_MOBILE"
+      },
+      "rrn": {
+        "type": "string",
+        "nullable": false,
+        "pii_kind": "KR_RRN"
+      },
+      "channel": {
+        "type": "string",
+        "nullable": true,
+        "pii_kind": null
+      },
+      "document_count": {
+        "type": "integer",
+        "nullable": true,
+        "pii_kind": null
+      }
+    },
+    "gold": {
+      "has_deadline": {
+        "type": "boolean",
+        "nullable": false,
+        "pii_kind": null
+      }
+    }
+  }
+}
