@@ -29,3 +29,29 @@
 - **첫 화면**. 상단에 제품명과 로컬 검사 범위, 큰 판정과 세 게이트 상태를 놓는다. 아래에서 왼쪽 규칙 목록과 오른쪽 조치·근거를 연결한다. 좁은 HTML에서는 읽기 순서대로 쌓는다.
 - **형식**. 기존 오프라인 검토 화면을 확장한다. HTML은 내장 링크와 기본 펼침 컨트롤을 사용하고 스크립트·네트워크·외부 폰트를 쓰지 않는다. `seed: none (unavailable)`.
 - **완료**. 실제 출력과 창을 확인하고 수정 이력과 잔여 제약을 검증 기록에 남긴다.
+
+## 구현 후 재검토
+
+| 처음 확인한 문제 | 재설계와 확인 |
+|---|---|
+| 규칙 순으로 자르면 경고 뒤의 차단 위치나 다른 종류의 개인정보가 사라짐 | 제한 안에서 각 종류의 대표 위치를 보존한다. 규칙 목록은 구체적인 실패, 검사 미완료, 경고, 정보 순이다. 이전 보고서에서 특정 규칙이 모두 생략된 경우 집계만 표시한다. |
+| 스키마가 손상된 v2 보고서가 기존 HTML 렌더러로 넘어가거나 판정과 집계가 모순됨 | v2 고유 필드가 있으면 v2 검증을 우선한다. 허용된 좌표만 참고용으로 표시하고, 미검증 합계와 그래프는 숨긴다. 정답 누락은 신규 v2에서 사례 행으로 찾고 종전 `gold` 위치는 해당 규칙에 한해 읽는다. |
+| 첫 WPF 렌더에서 표 열이 지나치게 좁고 큰 글자에서 도구가 잘림 | 표의 실제 열 너비를 검사하고 작은 창에서 도구와 근거를 다음 줄로 옮긴다. 630×365 영역에 150% 글자로 가로 스크롤이 없음을 확인한다. |
+| 모바일에서 긴 목록을 지나야 첫 조치에 도달하고 아무 문제가 없어도 생략 0건이 반복됨 | 판정에서 첫 번째 규칙으로 바로 이동한다. 이상이 없을 때는 사람 검토 안내로 이어진다. |
+
+실제 [Windows 컨트롤 렌더](images/gate-windows.png), [데스크톱 브라우저](images/gate-review.png), [모바일 폭 브라우저](images/gate-review-mobile.png)는 저장소의 합성 실습 결과로 만들었다. Windows 캡처는 창 테두리 없이 WPF 내용만 렌더했다. 웹 화면은 Chrome에서 로컬 HTML 파일을 오프라인으로 열었다.
+
+## 재현 명령
+
+PowerShell에서 저장소 루트를 기준으로 실행한다. 브라우저 검증에는 별도로 준비한 Playwright와 Chrome이 필요하다.
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$env:PYTHONPATH = "$PWD\src"
+python -m unittest discover -s tests -v
+dotnet run --project tests/windows/ReportParserSmoke
+dotnet run --project tests/windows/WorkspaceSmoke -c Release
+python scripts/check_gate_browser.py --channel chrome
+```
+
+Verify의 Windows 작업은 [실습 안내](../examples/gate-demo/README.md) 순서대로 생성한 세 JSON 보고서를 `--demo`로 추가 전달한다. 앱에서 이번 실행과 보관본을 번갈아 열어 내보내기 권한, 차단 조치, NULL 근거를 확인한다. [검증 기록](../VALIDATION.md)에 실제 실행 범위와 제한을 구분했다.

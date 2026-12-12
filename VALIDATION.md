@@ -1,5 +1,21 @@
 # Verification record
 
+## v2 release review
+
+Code checkpoint [87b09bd](https://github.com/KIMJINWOO0548/InsureDataGate/commit/87b09bd81aefa07d707f2c5f9182dcb2f795e410) on `codex/v2-release-review`. See the [design, review iterations and replay instructions](docs/V2_RELEASE_REVIEW.md). The first failing tests exposed lost PII locations at the detail limit, missing demo files, incomplete recovery information, misleading PASS output, and a Windows selection that hid omitted failures. The second review reproduced an unreadable grid, stale and archived controls, the legacy missing-gold location, corrupt report dispatch and contradictory NULL metrics. Regression tests now exercise each correction.
+
+| Verification | Result |
+| --- | --- |
+| Local Windows, Python 3.12 | `python -m unittest discover -s tests -v` ran 261 tests in 309.664 seconds with exit 0. 246 passed and 15 skipped for missing symlink privileges. |
+| Remote checks | [Verify #40](https://github.com/KIMJINWOO0548/InsureDataGate/actions/runs/49002624027) succeeded on this exact code checkpoint. Seven jobs passed, covering Ubuntu Python 3.11–3.14, Windows Python 3.12, package validation and Chromium. The Windows job ran 261 tests and passed the parser and WPF workspace checks with three CLI-generated reports. |
+| Code checks | `actionlint`, `git diff --check`, Ruff F/E9 across the repository and Ruff lint/format for eight targeted new or revised Python files passed. Full Ruff lint still reports 83 findings versus 86 for a snapshot of `76bbaff` on this toolchain. No additional file/rule counts appeared. Five older Python files touched here still fail whole-file format checks. |
+| Local browser | Chrome 158.0.8127.108 passed 12 offline scenarios. Each of 320, 375 and 1280 pixels covered clean PASS, a compatible column addition, a NULL spike and a late PII blocker among 201 warnings. Assertions cover keyboard navigation, collapse/expand, no external requests and no horizontal overflow. [Full-width capture](docs/images/gate-review.png) and [mobile capture](docs/images/gate-review-mobile.png) are direct captures of the fictional contrast case. |
+| Accessibility and speed | Lighthouse 13.6.0 on a temporary loopback-only copy of that page scored 100/100 for automated accessibility in both runs. Performance scores were 82 and 79, with total blocking time of 730 and 950 ms. Largest contentful paint was 1.1 and 0.9 seconds, respectively. Both had zero layout shift. These runs do not establish a speed advantage, assistive-technology compatibility or WCAG conformance. Normal reports need no server. |
+| Windows presentation | [WPF content capture](docs/images/gate-windows.png) from the actual contrast JSON. The component smoke verified gate, severity and text filtering, archive restrictions, stale verdict invalidation, row widths and reflow at 150% text size. The parser rejected invalid metric bounds and impossible changes. |
+| Local Windows x64 package | Built with the locally cached .NET Desktop Runtime 10.0.15 instead of the builder default 10.0.12. ZIP size 75,522,492 bytes, SHA-256 `70ad77664be4d43a4b0d5e19ab761816531b9427f18f2898907e323d16691868`. Verified the extracted demo bytes and checker modules against the checkout. The extracted app reached an idle main window and closed. The bundled CLI exported 30 three-field records on PASS and created no export on the NULL spike. The full interactive Windows workflow was tested at the control level for this checkpoint, with startup separately verified in the ZIP. |
+
+These results apply to the supplied synthetic fixtures and local checks. The comparative design references do not establish superiority over other products. No real customer data, user-study results, authenticated approvals or legal certifications are implied.
+
 ## v2 offline security and data contract gates — 2026-12-07 KST
 
 Implementation commit `9ae381bd83d2c50fe05c98acf049e703bb58d608` on `codex/insuredatagate-v2`. The implementation followed [the v2 plan](docs/superpowers/plans/2026-12-07-insuredatagate-v2-implementation.md). The new dispatch, data contract, PII, CLI and Windows parser tests each failed before their corresponding implementation. Additional tests reproduced and verified the fixes for incomplete profiles, source coordinates, grouped PAN boundaries, and nonlocal report and export destinations.
