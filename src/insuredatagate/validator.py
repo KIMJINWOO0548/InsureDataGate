@@ -645,7 +645,7 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
         if case["case_id"] in cases:
             issue("DUPLICATE_CASE", location, "Case IDs must be unique.")
         else:
-            cases[case["case_id"]] = case
+            cases[case["case_id"]] = location
         creators_by_case.setdefault(case["case_id"], set()).add(case["created_by"].strip().casefold())
         split = case["split"]
         report["counts"][split] += 1
@@ -686,6 +686,11 @@ def _verify_loaded(manifest_path, raw, manifest, error, *, v2=False, observed_ro
     if not cases_complete or not gold_complete:
         issue("CHECK_NOT_RUN", "checks.case_gold_coverage",
               "Complete case-to-gold coverage was not checked because prerequisite records are unavailable or invalid.")
-    if cases_complete and gold_complete and set(cases) - gold_ids:
-        issue("MISSING_GOLD", "gold", "Every case requires a corresponding gold record.")
+    if cases_complete and gold_complete:
+        for case_id, location in cases.items():
+            if case_id not in gold_ids:
+                issue("MISSING_GOLD", location if v2 else "gold",
+                      "Every case requires a corresponding gold record.")
+                if not v2:
+                    break  # Preserve the single aggregate v1 diagnostic.
     return finish()

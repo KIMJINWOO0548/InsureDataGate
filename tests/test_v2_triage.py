@@ -5,11 +5,27 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from insuredatagate import cli
-from insuredatagate.report_v2 import CODES, KINDS, DETAIL_LIMIT, EventCollector
+from insuredatagate.report_v2 import CODES, DETAIL_LIMIT, KINDS, EventCollector
 from tests.test_v2_contract_integration import V2Fixture
 
 
 class TriageTests(unittest.TestCase):
+    def test_missing_gold_refers_to_the_actual_case_without_an_identifier(self):
+        with TemporaryDirectory() as temp:
+            fixture = V2Fixture(Path(temp))
+            fixture.gold = fixture.gold[1:]
+            fixture.save()
+            report = fixture.verify()
+            self.assertEqual(report["status"], "BLOCK")
+            self.assertEqual(
+                [
+                    e["location"]
+                    for e in report["events"]
+                    if e["code"] == "MISSING_GOLD"
+                ],
+                ["cases[1]"],
+            )
+
     def test_every_rule_and_kind_can_fit_before_filling_details(self):
         groups = sum(
             len(KINDS) if code.startswith("PII_") else 1

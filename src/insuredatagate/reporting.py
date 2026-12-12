@@ -4,6 +4,7 @@ from html import escape
 
 from . import report_v2
 from .duplicate_review import SCHEMA_VERSION
+from .gate_html import render_gate
 from .guidance import recovery
 from .validator import SPLITS
 
@@ -308,55 +309,14 @@ def _duplicate_report(report):
             + content + '</main></body></html>')
 
 
-def _render_v2(report):
-    checks = report.get("checks")
-    gates = []
-    all_passed = True
-    for gate in report_v2.GATES:
-        check = checks.get(gate) if type(checks) is dict else None
-        status = check.get("status") if type(check) is dict else None
-        complete = type(check) is dict and check.get("coverage_complete") is True
-        if type(status) is not str or status not in ("PASS", "FAIL", "NOT_RUN") or (status == "PASS" and not complete):
-            status = "NOT_RUN"
-        all_passed = all_passed and status == "PASS" and complete
-        coverage = "complete" if complete else "incomplete"
-        gates.append(f'<li>{gate.upper()} <strong>{status}</strong> · {coverage}</li>')
-    rows = []
-    details = report.get("events")
-    if type(details) is list:
-        for event in details[:report_v2.DETAIL_LIMIT]:
-            fields = report_v2.public_event(event)
-            if fields:
-                rows.append('<tr>' + ''.join(f'<td><code>{_e(value)}</code></td>' for value in fields) + '</tr>')
-    counts = report.get("counts")
-    totals = []
-    if type(counts) is dict:
-        for code in sorted(set().union(*report_v2.CODES.values())):
-            count = counts.get(code)
-            if type(count) is int and 0 < count <= 1_000_000_000:
-                totals.append(f'<li><code>{code}</code> {count}</li>')
-    status = report.get("status")
-    verdict = "PASS" if all_passed and type(status) is str and status == "PASS" else "BLOCK"
-    omitted = report.get("omitted_events")
-    omitted = omitted if type(omitted) is int and 0 <= omitted <= 1_000_000_000 else 0
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; '
-            'base-uri \'none\'; form-action \'none\'">'
-            f'<title>InsureDataGate v2 check</title><style>{_STYLE}</style></head><body><main>'
-            f'<h1>InsureDataGate v2 check</h1><p><strong>{verdict}</strong></p><ul>{"".join(gates)}</ul>'
-            f'<section><h2>Audit events</h2><p>{omitted} locations omitted</p><ul>{"".join(totals)}</ul>'
-            '<table><thead><tr><th scope="col">Rule</th><th scope="col">Location</th>'
-            f'<th scope="col">Summary</th></tr></thead><tbody>{"".join(rows)}</tbody></table></section>'
-            '</main></body></html>')
-
-
 def render_html(report: dict) -> str:
     """Return UTF-8 HTML with only allowlisted report metadata and native controls."""
+    if report.get("schema_version") == report_v2.SCHEMA_VERSION or (
+        {"checks", "events", "contract_sha256", "omitted_events"} & report.keys()
+    ):
+        return render_gate(report)
     if report.get("schema_version") == SCHEMA_VERSION:
         return _duplicate_report(report)
-    if report.get("schema_version") == report_v2.SCHEMA_VERSION:
-        return _render_v2(report)
     comparison = report.get("schema_version") in ("insuredatagate.comparison.v1", "insuredatagate.review.v1")
     enriched = report.get("schema_version") == "insuredatagate.review.v1"
     base = report.get("baseline") or {} if comparison else report

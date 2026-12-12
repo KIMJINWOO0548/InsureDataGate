@@ -94,7 +94,8 @@ def severity_for(code):
 
 
 def review_order(code):
-    return ("FAIL", "WARN", "INFO").index(severity_for(code)), code
+    rank = ("FAIL", "WARN", "INFO").index(severity_for(code))
+    return rank, code == "CHECK_NOT_RUN", code
 
 
 def public_event(event):
@@ -111,7 +112,10 @@ def public_event(event):
         and gate in ("INTEGRITY", "PII", "CONTRACT")
         and code in CODES[gate.lower()]
         and len(location) <= 100
-        and _LOCATION.fullmatch(location)
+        and (
+            _LOCATION.fullmatch(location)
+            or (code == "MISSING_GOLD" and location == "gold")
+        )
     ):
         return None
     if any(
