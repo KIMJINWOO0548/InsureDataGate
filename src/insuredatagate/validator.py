@@ -7,7 +7,7 @@ import os
 import re
 import stat
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .data_contract import (
@@ -53,6 +53,18 @@ class ObservedFile:
 class V2Snapshot:
     files: tuple[ObservedFile, ...]
     cases: Path
+
+
+@dataclass
+class ComparisonInputs:
+    """Private reread inventory. A failed contract can still have observed files."""
+
+    files: list[ObservedFile] = field(default_factory=list)
+    pinned: bool = False
+
+    def remember(self, path, raw):
+        self.files.append(ObservedFile(path.absolute(), hashlib.sha256(raw).hexdigest(),
+                                       len(raw), len(raw)))
 
 
 def _unicode_valid(value):
@@ -250,7 +262,11 @@ def verify(manifest_path: Path, *, contract_path: Path | None = None,
 
 def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
                      expected_contract_sha256: str | None = None) -> tuple[dict, V2Snapshot | None]:
-    explicit_v2 = contract_path is not None or expected_contract_sha256 is not None
+    return _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256)
+
+
+def _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256, observed=None):
+    explicit_v2 = observed is not None or contract_path is not None or expected_contract_sha256 is not None
     raw = None
     manifest = None
     error = None
@@ -263,7 +279,7 @@ def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
     except (ValueError, TypeError):
         error = "FILE_READ" if raw is None else "INVALID_JSON"
     if explicit_v2 or (type(manifest) is dict and manifest.get("schema_version") == MANIFEST_V2):
-        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256)
+        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256, observed)
     return _verify_loaded(manifest_path, raw, manifest, error), None
 
 
@@ -273,8 +289,10 @@ def local_v2_path(path):
     return not str(path.absolute()).startswith(("\\\\", "//"))
 
 
-def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256):
+def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256, observed):
     events = EventCollector()
+    if observed is not None and raw is not None:
+        observed.remember(manifest_path, raw)
     rows = {}
     columns = None
     baseline = None
@@ -313,7 +331,7 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
         events.add("contract", "CONTRACT_PIN_INVALID", "contract")
     elif core is not None:
         baseline, contract_file = _load_pinned_contract(manifest_path, manifest, core, contract_path,
-                                                        expected_contract_sha256, events)
+                                                        expected_contract_sha256, events, observed)
     for role, records in rows.items():
         for line, row in records:
             _scan_row(events, manifest, baseline, role, line, row)
@@ -325,7 +343,13 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
         for issue in core["issues"]
     ):
         events.incomplete("pii", "checks.pii")
-    if core is None and not error:
+    # A malformed manifest can stop before any rows are checked. A rejected
+    # source can also prevent subsequent checks such as UTF-8 decoding.
+    skipped = {"SCHEMA", "UNSAFE_PATH", "DUPLICATE_ROLE", "FILE_READ", "HASH_MISMATCH"}
+    if not error and (core is None or any(
+        issue["code"] in skipped and issue["location"].startswith("manifest")
+        for issue in core["issues"]
+    )):
         events.incomplete("integrity", "checks.integrity")
     invalid_tables = {
         issue["location"].partition("[")[0] for issue in core["issues"] if issue["code"] == "SCHEMA"
@@ -334,6 +358,14 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
                      if role not in invalid_tables and len(records) == core["counts"][role]}
     check_contract(baseline, columns, complete_rows, events=events)
     report = events.report(core["manifest_sha256"] if core else None, contract_file.sha256 if contract_file else None)
+    if observed is not None:
+        observed.pinned = contract_file is not None
+        if core:
+            root = manifest_path.absolute().parent
+            for item in core["files"]:
+                observed.files.append(ObservedFile(root / item["path"], item["sha256"],
+                                                   item["bytes"], item["bytes"]))
+        return report, None
     if report["status"] != "PASS":
         return report, None
     manifest_path = manifest_path.absolute()
@@ -348,13 +380,18 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     return report, V2Snapshot(tuple(files), cases)
 
 
+def _reread(observed: ObservedFile) -> bytes:
+    raw = safe_read(observed.path, observed.limit)
+    if len(raw) != observed.size or hashlib.sha256(raw).hexdigest() != observed.sha256:
+        raise ValueError("SNAPSHOT_CHANGED")
+    return raw
+
+
 def read_v2_snapshot(context: V2Snapshot) -> list[dict]:
     """Export only cases from privately observed, consistently reread input bytes."""
     case_bytes = None
     for observed in context.files:
-        raw = safe_read(observed.path, observed.limit)
-        if len(raw) != observed.size or hashlib.sha256(raw).hexdigest() != observed.sha256:
-            raise ValueError("SNAPSHOT_CHANGED")
+        raw = _reread(observed)
         if observed.path == context.cases:
             case_bytes = raw
     if case_bytes is None:
@@ -362,12 +399,14 @@ def read_v2_snapshot(context: V2Snapshot) -> list[dict]:
     return [strict_json(line, capture_numbers=True) for line in _jsonl_lines(case_bytes)]
 
 
-def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected_hash, events):
+def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected_hash, events, observed):
     try:
         path = Path(contract_path)
         if not local_v2_path(path):
             raise ValueError("Local path required")
         raw = safe_read(path, SMALL_LIMIT)
+        if observed is not None:
+            observed.remember(path, raw)
         identity = os.path.normcase(str(path.resolve()))
         manifest_identity = os.path.normcase(str(manifest_path.resolve()))
         if identity == manifest_identity or any(

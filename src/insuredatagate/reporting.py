@@ -2,7 +2,8 @@
 
 from html import escape
 
-from . import report_v2
+from . import gate_changes, report_v2
+from .change_html import render_changes
 from .duplicate_review import SCHEMA_VERSION
 from .gate_html import render_gate
 from .guidance import recovery
@@ -311,6 +312,12 @@ def _duplicate_report(report):
 
 def render_html(report: dict) -> str:
     """Return UTF-8 HTML with only allowlisted report metadata and native controls."""
+    if (report.get("schema_version") == gate_changes.SCHEMA_VERSION
+        or {"comparison", "rows"} & report.keys()
+        or any(isinstance(report.get(key), dict) and "checks" in report[key]
+               for key in ("baseline", "candidate"))
+    ):
+        return render_changes(report)
     if report.get("schema_version") == report_v2.SCHEMA_VERSION or (
         {"checks", "events", "contract_sha256", "omitted_events"} & report.keys()
     ):

@@ -9,6 +9,7 @@ from . import __version__
 from .comparison import compare, review
 from .duplicate_review import review_duplicates
 from .fact_review import PROFILE, review_facts
+from .gate_changes import compare_gates
 from .report_v2 import SCHEMA_VERSION as REPORT_V2
 from .report_v2 import review_order, severity_for
 from .reporting import render_html
@@ -62,12 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     comparison = commands.add_parser("compare", help="Compare two verified dataset releases")
     comparison.add_argument("baseline", type=Path)
     comparison.add_argument("candidate", type=Path)
+    changes = commands.add_parser("compare-gates", help="Recheck two v2 releases under one pinned contract")
+    changes.add_argument("baseline", type=Path)
+    changes.add_argument("candidate", type=Path)
+    changes.add_argument("--contract", required=True, type=Path)
+    changes.add_argument("--contract-sha256", required=True)
     workspace = commands.add_parser("review", help="Review grouped case changes and verified source references")
     workspace.add_argument("baseline", type=Path)
     workspace.add_argument("candidate", type=Path)
     duplicates = commands.add_parser("review-duplicates", help="Review duplicate and similar inputs in a checked snapshot")
     duplicates.add_argument("manifest", type=Path)
-    for command in (check, comparison, workspace, duplicates):
+    for command in (check, comparison, workspace, duplicates, changes):
         command.add_argument("--json", action="store_true", help="Print the JSON report")
         formats = command.add_mutually_exclusive_group()
         formats.add_argument("--report", type=Path, help="Create a new JSON report file")
@@ -98,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     index_check.add_argument("index", type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.command == "compare-gates":
+            return _compare_gates(args)
         context = None
         if args.command == "review-rights":
             report = review_rights(args.manifest, args.records, args.purpose)
@@ -260,3 +268,29 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130
+
+
+def _compare_gates(args):
+    target = args.report or args.html
+    if target is not None and not local_v2_path(target):
+        raise OSError("Local output path required")
+    result = compare_gates(args.baseline, args.candidate, contract_path=args.contract,
+                           expected_contract_sha256=args.contract_sha256)
+    serialized = json.dumps(result, indent=2, ensure_ascii=True) + "\n"
+    if target is not None:
+        _write_new(target, render_html(result) if args.html is not None else serialized)
+    if args.json:
+        print(serialized, end="")
+    else:
+        print(f"{result['status']}  {result['comparison']}")
+        if result["reason"]:
+            print(result["reason"])
+        for name in ("baseline", "candidate"):
+            side = result[name]
+            if side is not None:
+                print(f"  {name} {side['status']}")
+        for row in result["rows"]:
+            values = "" if row["delta"] is None else (
+                f"  {row['baseline']} -> {row['candidate']} ({row['delta']:+d})")
+            print(f"  {row['code']}  {row['change']}{values}")
+    return 0 if result["status"] == "PASS" else 1
