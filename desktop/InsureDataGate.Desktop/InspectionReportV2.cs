@@ -204,10 +204,20 @@ internal sealed class InspectionReportV2
         string location = String(fields["location"]);
         if (gate is not ("INTEGRITY" or "PII" or "CONTRACT") || !Codes[gate.ToLowerInvariant()].Contains(code) ||
             String(fields["severity"]) != severity || kind is not null && !Kinds.Contains(kind) ||
-            String(fields["summary"]) != summary || !IsLocation(location))
+            String(fields["summary"]) != summary ||
+            (!IsLocation(location) && !(code == "MISSING_GOLD" && location == "gold")))
             throw Invalid();
-        return new Finding(gate, code, severity, location, summary, kind,
-            hasMetrics ? ReadMetrics(fields["metrics"]) : null);
+        var metrics = hasMetrics ? ReadMetrics(fields["metrics"]) : null;
+        if (metrics is not null)
+        {
+            long change = metrics.CandidateNulls * metrics.BaselineRows - metrics.BaselineNulls * metrics.CandidateRows;
+            // The baseline must satisfy its cap. Both published violations require an increase.
+            if (change <= 0 || code == "CONTRACT_NULL_SPIKE" &&
+                (metrics.BaselineRows < 30 || metrics.CandidateRows < 30 ||
+                 10 * change < metrics.CandidateRows * metrics.BaselineRows))
+                throw Invalid();
+        }
+        return new Finding(gate, code, severity, location, summary, kind, metrics);
     }
 
     private static NullMetrics ReadMetrics(JsonElement value)
@@ -256,7 +266,10 @@ internal sealed class InspectionReportV2
     private static HashSet<string> CodeSet(string text) => new(text.Split((char[]?)null,
         StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
-    private static string Severity(string code) => code switch
+    internal static string GateOf(string code) => code == NotRunCode ? "" :
+        GateNames.Single(gate => Codes[gate].Contains(code)).ToUpperInvariant();
+
+    internal static string Severity(string code) => code switch
     {
         "CONTRACT_COLUMN_ADDED" or "CONTRACT_LOW_SAMPLE" => "INFO",
         "PII_SUSPECTED" => "WARN",

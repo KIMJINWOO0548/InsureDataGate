@@ -90,6 +90,56 @@ capped["events"]!.AsArray().Add(block["events"]![0]!.DeepClone());
 capped["omitted_events"] = 0;
 Reject(capped.ToJsonString());
 
+var missing = Copy(block);
+missing["checks"]!["pii"]!["status"] = "PASS";
+missing["checks"]!["integrity"]!["status"] = "FAIL";
+missing["counts"] = new JsonObject { ["MISSING_GOLD"] = 1 };
+missing["events"]![0] = JsonNode.Parse("""
+    {"gate":"INTEGRITY","code":"MISSING_GOLD","severity":"FAIL","location":"gold","summary":"MISSING_GOLD"}
+    """);
+Check(InspectionReportV2.Parse(missing.ToJsonString(), live: false).Events[0].Location == "gold",
+    "An old archived MISSING_GOLD can point at the whole table.");
+untrusted = Copy(block);
+untrusted["events"]![0]!["location"] = "gold";
+Reject(untrusted.ToJsonString());
+
+var spike = Copy(missing);
+spike["checks"]!["integrity"]!["status"] = "PASS";
+spike["checks"]!["contract"]!["status"] = "FAIL";
+spike["counts"] = new JsonObject { ["CONTRACT_NULL_SPIKE"] = 1 };
+spike["events"]![0] = JsonNode.Parse("""
+    {"gate":"CONTRACT","code":"CONTRACT_NULL_SPIKE","severity":"FAIL",
+     "location":"candidate.cases.columns[1]","summary":"CONTRACT_NULL_SPIKE",
+     "metrics":{"baseline_rows":30,"baseline_nulls":0,"candidate_rows":30,"candidate_nulls":3}}
+    """);
+Check(InspectionReportV2.Parse(spike.ToJsonString(), live: false).Events[0].Metrics?.CandidateNulls == 3,
+    "The exact 10 percentage point boundary is a spike.");
+var metrics = spike["events"]![0]!["metrics"]!;
+metrics["baseline_rows"] = 29;
+Reject(spike.ToJsonString());
+metrics["baseline_rows"] = 30;
+metrics["candidate_rows"] = 29;
+Reject(spike.ToJsonString());
+metrics["candidate_rows"] = 31;
+Reject(spike.ToJsonString());
+metrics["candidate_rows"] = 30;
+metrics["baseline_nulls"] = 1;
+Reject(spike.ToJsonString());
+
+var cap = Copy(spike);
+cap["counts"] = new JsonObject { ["CONTRACT_NULL_CAP"] = 1 };
+cap["events"]![0]!["code"] = "CONTRACT_NULL_CAP";
+cap["events"]![0]!["summary"] = "CONTRACT_NULL_CAP";
+var capMetrics = cap["events"]![0]!["metrics"]!;
+capMetrics["candidate_rows"] = 29;
+Check(InspectionReportV2.Parse(cap.ToJsonString(), live: false).Events[0].Metrics?.CandidateRows == 29,
+    "The absolute cap applies even with small samples.");
+capMetrics["baseline_rows"] = 10;
+capMetrics["candidate_rows"] = 30;
+Reject(cap.ToJsonString());
+capMetrics["candidate_rows"] = 31;
+Reject(cap.ToJsonString());
+
 foreach (string path in args)
 {
     var live = InspectionReportV2.Parse(File.ReadAllText(path), live: true);

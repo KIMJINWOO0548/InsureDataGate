@@ -28,6 +28,8 @@ public partial class ReviewWindow : Window
     private string? snapshot;
     private string? captionIdentity;
     private string? contractPath;
+    // A recheck can use a live selection but never a path recovered from an archive.
+    private string? liveManifest;
     private ExportInput? liveExport;
     private ICollectionView? findings;
     private int findingTotal;
@@ -44,6 +46,12 @@ public partial class ReviewWindow : Window
     private void OnOpenReport(object sender, RoutedEventArgs e) => PickReport();
     private void OnSaveReport(object sender, RoutedEventArgs e) => SaveReport();
     private void OnCancel(object sender, RoutedEventArgs e) => CancelInspection();
+    private async void OnRecheck(object sender, RoutedEventArgs e) => await Recheck();
+
+    private async Task Recheck()
+    {
+        if (!IsBusy && liveManifest is { } manifest) await CheckManifest(manifest);
+    }
 
     private void OnSelectContract(object sender, RoutedEventArgs e)
     {
@@ -81,7 +89,11 @@ public partial class ReviewWindow : Window
         liveExport = null;
         ContractSelection.Text = contractPath is null ? "계약 미선택"
             : InspectionReportV2.IsHash(ContractShaInput.Text) ? "계약과 기대 해시 입력됨" : "기대 해시 필요";
-        if (verdict is not null) ExportState.Text = "계약 변경 · 재검사 필요";
+        if (liveManifest is not null)
+        {
+            InvalidateExport();
+            Status.Text = "계약 설정이 바뀌었습니다. F5로 같은 매니페스트를 다시 검사하세요.";
+        }
         SetBusy(IsBusy);
     }
 
@@ -113,12 +125,51 @@ public partial class ReviewWindow : Window
             e.Handled = true;
             SaveReport();
         }
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5)
+        {
+            e.Handled = true;
+            await Recheck();
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F && FindingSearch.IsEnabled)
+        {
+            e.Handled = true;
+            ResultsTabs.SelectedIndex = 0;
+            FindingSearch.Focus();
+            FindingSearch.SelectAll();
+        }
     }
 
-    private void OnZoom(object sender, SelectionChangedEventArgs e) => FontSize = ZoomSelector.SelectedIndex switch
+    private void OnZoom(object sender, SelectionChangedEventArgs e)
     {
-        1 => 17.5, 2 => 21, _ => 14
-    };
+        double scale = ZoomSelector.SelectedIndex switch { 1 => 1.25, 2 => 1.5, _ => 1 };
+        FontSize = 14 * scale;
+        if (IsInitialized) ArrangeWorkspace();
+    }
+
+    private void OnWorkspaceSize(object sender, SizeChangedEventArgs e) => ArrangeWorkspace();
+
+    private void ArrangeWorkspace()
+    {
+        double scale = FontSize / 14;
+        bool stacked = Workspace.ActualWidth < 890 * scale;
+        Workspace.MinHeight = (stacked ? 1050 : 590) * scale;
+        DockPanel.SetDock(Brand, stacked ? Dock.Top : Dock.Left);
+        Toolbar.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Grid.SetColumnSpan(VerdictPanel, stacked ? 2 : 1);
+        Grid.SetRow(GatePanel, stacked ? 1 : 0);
+        Grid.SetColumn(GatePanel, stacked ? 0 : 1);
+        Grid.SetColumnSpan(GatePanel, stacked ? 2 : 1);
+        GatePanel.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+        GatePanel.BorderThickness = stacked ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
+        GatePanel.Padding = stacked ? new Thickness(0, 6, 0, 0) : new Thickness(8, 0, 0, 0);
+        Grid.SetColumnSpan(ResultsTabs, stacked ? 3 : 1);
+        Splitter.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+        EvidenceSpace.Height = new GridLength(stacked ? 290 * scale : 0);
+        Grid.SetColumn(EvidencePanel, stacked ? 0 : 2);
+        Grid.SetColumnSpan(EvidencePanel, stacked ? 3 : 1);
+        Grid.SetRow(EvidencePanel, stacked ? 1 : 0);
+        EvidencePanel.Margin = stacked ? new Thickness(0, 12, 0, 0) : new Thickness(0);
+    }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -172,6 +223,7 @@ public partial class ReviewWindow : Window
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         inspection = cancel;
         SetBusy(true);
+        ValidationState.Text = "검사 중";
         Status.Text = "매니페스트 검사 중…";
         try
         {
@@ -188,6 +240,7 @@ public partial class ReviewWindow : Window
         finally
         {
             inspection = null;
+            if (verdict is null) ValidationState.Text = "대기";
             SetBusy(false);
         }
     }
@@ -277,7 +330,7 @@ public partial class ReviewWindow : Window
 
     private void SaveReport()
     {
-        if (IsBusy || reportJson is null) return;
+        if (IsBusy || reportJson is null || liveManifest is null) return;
         var dialog = new SaveFileDialog
         {
             Title = "검사 보고서 저장", Filter = "JSON 검사 보고서 (*.json)|*.json",
@@ -302,8 +355,8 @@ public partial class ReviewWindow : Window
             File.Move(temporary, dialog.FileName, overwrite: false);
             created = false;
             unsaved = false;
-            Status.Text = v2Report ? $"{verdict} · 보고서 저장 완료" :
-                $"{verdict} · 보고서 저장 완료 · {Path.GetFileName(dialog.FileName)}";
+            Status.Text = v2Report ? $"{ValidationState.Text} · 보고서 저장 완료" :
+                $"{ValidationState.Text} · 보고서 저장 완료 · {Path.GetFileName(dialog.FileName)}";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -332,7 +385,7 @@ public partial class ReviewWindow : Window
         if (current.Contract.Requested && !IsLocalFixedPath(dialog.FileName))
         {
             InvalidateExport();
-            Status.Text = "로컬 고정 드라이브에 모델 입력을 저장하세요.";
+            Status.Text = "F5로 재검사한 뒤 로컬 고정 드라이브에 저장하세요.";
             return;
         }
         exporting = true;
@@ -353,15 +406,13 @@ public partial class ReviewWindow : Window
                     break;
                 case 1:
                     InvalidateExport();
-                    ValidationState.Text = "이전 PASS · 재검사 필요";
-                    ExportState.Text = "내보내기 차단";
-                    Title = $"InsureDataGate — 재검사 필요 · {captionIdentity}";
-                    Status.Text = "현재 파일이 검사 당시와 다릅니다. 매니페스트를 다시 검사하세요.";
+                    Status.Text = "현재 파일이 검사 당시와 다릅니다. F5로 다시 검사하세요.";
                     break;
                 case 2:
                     if (v2Report) InvalidateExport();
-                    ExportState.Text = "다른 경로 필요";
-                    Status.Text = "모델 입력을 저장하지 못했습니다. 기존 파일은 보존했습니다. 새 경로를 선택하세요.";
+                    else ExportState.Text = "다른 경로 필요";
+                    Status.Text = v2Report ? "기존 파일은 보존했습니다. F5로 재검사한 뒤 새 경로를 선택하세요." :
+                        "모델 입력을 저장하지 못했습니다. 기존 파일은 보존했습니다. 새 경로를 선택하세요.";
                     break;
                 default:
                     throw new IOException("Export failed.");
@@ -370,8 +421,8 @@ public partial class ReviewWindow : Window
         catch (Exception error) when (error is IOException or Win32Exception)
         {
             if (v2Report) InvalidateExport();
-            ExportState.Text = "저장 실패";
-            Status.Text = "내보내기 결과를 확인하지 못했습니다. 파일 경로를 확인하세요.";
+            else ExportState.Text = "저장 실패";
+            Status.Text = "저장 결과를 확인하지 못했습니다. 경로를 확인하고 F5로 다시 검사하세요.";
         }
         finally
         {
@@ -386,23 +437,30 @@ public partial class ReviewWindow : Window
         reportJson = null;
         verdict = null;
         snapshot = null;
+        liveManifest = null;
         liveExport = null;
         captionIdentity = null;
         Title = Caption;
         unsaved = v2Report = false;
         SaveButton.IsEnabled = false;
+        RecheckButton.IsEnabled = false;
         ExportButton.IsEnabled = false;
         findings = null;
         findingTotal = 0;
         FilesTab.Visibility = Visibility.Visible;
         Files.ItemsSource = Issues.ItemsSource = null;
         FindingSearch.Text = "";
+        GateFilter.SelectedIndex = SeverityFilter.SelectedIndex = 0;
+        ReviewFilters.Visibility = Visibility.Collapsed;
         FindingSearch.IsEnabled = false;
         UpdateFindings();
         ValidationState.Text = "대기";
         HumanState.Text = "별도 확인";
         ExportState.Text = "검사 필요";
         Summary.Text = "";
+        IntegrityState.Text = PiiState.Text = ContractState.Text = "대기";
+        Welcome.Visibility = Visibility.Visible;
+        ReviewArea.Visibility = Visibility.Collapsed;
         Details.Text = EmptyDetails;
     }
 
@@ -412,6 +470,7 @@ public partial class ReviewWindow : Window
         if (version == InspectionReportV2.SchemaVersion)
         {
             ShowV2Report(InspectionReportV2.Parse(json, live: !isSaved), path, isSaved, exitCode, contract);
+            ActivateReview(isSaved ? null : path);
             return;
         }
         if (contract?.Requested == true) throw new InvalidDataException("Expected a v2 report.");
@@ -435,6 +494,8 @@ public partial class ReviewWindow : Window
         Summary.Text = $"{identity} · {title}";
         snapshot = $"{identity}\n{origin}  {title}\n\n매니페스트 SHA-256\n{report.ManifestSha256 ?? "확인 불가"}";
         ValidationState.Text = isSaved ? $"보관된 {verdict}" : verdict;
+        IntegrityState.Text = verdict == "PASS" ? "PASS" : "BLOCK";
+        PiiState.Text = ContractState.Text = "v1 제외";
         var reviewCount = report.Issues.Count(issue => issue.RequiresReview);
         HumanState.Text = reviewCount == 0 ? "별도 확인" : $"선언 확인 {reviewCount:N0}건";
         ExportState.Text = isSaved ? "매니페스트 필요" : verdict == "PASS" ? "재검사 후 가능" : "차단";
@@ -444,7 +505,15 @@ public partial class ReviewWindow : Window
         var visible = ResultsTabs.SelectedIndex == 0 ? Issues : Files;
         if (visible.Items.Count > 0) visible.SelectedIndex = 0;
         UpdateDetails();
-        SaveButton.IsEnabled = true;
+        ActivateReview(isSaved ? null : path);
+    }
+
+    private void ActivateReview(string? manifest)
+    {
+        liveManifest = manifest;
+        Welcome.Visibility = Visibility.Collapsed;
+        ReviewArea.Visibility = Visibility.Visible;
+        SetBusy(IsBusy);
     }
 
     private static string ReportVersion(string json)
@@ -483,67 +552,69 @@ public partial class ReviewWindow : Window
         Title = $"InsureDataGate — {(isSaved ? "보관된 " : "")}{verdict} · {captionIdentity}";
         int total = report.Events.Count + report.OmittedEvents;
         Status.Text = $"{verdict} · 검사 항목 {total:N0}개 · {(isSaved ? "보관된 결과" : "미저장")}";
-        Summary.Text = $"무결성 {Gate("integrity")} · PII {Gate("pii")} · 데이터 계약 {Gate("contract")}";
-        if (report.OmittedEvents > 0) Summary.Text += $" · 상세 생략 {report.OmittedEvents:N0}건";
-        snapshot = Summary.Text;
+        IntegrityState.Text = Gate("integrity");
+        PiiState.Text = Gate("pii");
+        ContractState.Text = Gate("contract");
+        Summary.Text = $"v2 · 위치 {report.Events.Count:N0}건 · 위치 생략 {report.OmittedEvents:N0}건";
+        snapshot = $"무결성 {IntegrityState.Text} · PII {PiiState.Text} · 데이터 계약 {ContractState.Text}\n{Summary.Text}";
         ValidationState.Text = isSaved ? $"보관된 {verdict}" : verdict;
         HumanState.Text = "별도 확인";
         ExportState.Text = isSaved ? "매니페스트 필요" : liveExport is null ? "차단" : "재검사 후 가능";
         ResultsTabs.SelectedIndex = 0;
         FilesTab.Visibility = Visibility.Collapsed;
-        ShowFindings(report.Events.Select(item => new Issue(item.Code, item.Location, EventDetails(item), item.Severity)).ToArray());
+        ReviewFilters.Visibility = Visibility.Visible;
+        ShowFindings(ReviewItem.FromReport(report));
         if (Issues.Items.Count > 0) Issues.SelectedIndex = 0;
         UpdateDetails();
-        SaveButton.IsEnabled = true;
 
         string Gate(string name)
         {
             var check = report.Checks[name];
-            return check.CoverageComplete ? check.Status : $"{check.Status} (미완료)";
+            return check.CoverageComplete || check.Status == "NOT_RUN" ? check.Status : $"{check.Status} (미완료)";
         }
     }
 
-    private static string EventDetails(InspectionReportV2.Finding item) => item.Metrics is { } metrics
-        ? $"{item.Summary}\n기준 NULL {metrics.BaselineNulls:N0} / {metrics.BaselineRows:N0}\n" +
-            $"후보 NULL {metrics.CandidateNulls:N0} / {metrics.CandidateRows:N0}"
-        : item.Summary;
-
-    private void ShowFindings(Issue[] issues)
+    private void ShowFindings(ReviewItem[] issues)
     {
-        findingTotal = issues.Length;
+        findingTotal = issues.Sum(issue => issue.Occurrences);
         findings = CollectionViewSource.GetDefaultView(issues);
-        findings.Filter = item => item is Issue issue && MatchesSearch(issue);
+        findings.Filter = item => item is ReviewItem issue && issue.Matches(FindingSearch.Text.Trim(),
+            GateFilter.SelectedValue as string ?? "", SeverityFilter.SelectedValue as string ?? "");
         Issues.ItemsSource = findings;
         FindingSearch.IsEnabled = findingTotal > 0;
         UpdateFindings();
     }
 
-    private bool MatchesSearch(Issue issue)
+    private void OnResetFilters(object sender, RoutedEventArgs e)
     {
-        var query = FindingSearch.Text.Trim();
-        return issue.Code.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            issue.Location.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            issue.Kind.Contains(query, StringComparison.OrdinalIgnoreCase);
+        GateFilter.SelectedIndex = SeverityFilter.SelectedIndex = 0;
+        FindingSearch.Clear();
+        if (Issues.Items.Count > 0)
+        {
+            Issues.SelectedIndex = 0;
+            Issues.ScrollIntoView(Issues.SelectedItem);
+        }
     }
 
-    private void OnSearch(object sender, TextChangedEventArgs e)
+    private void OnSearch(object sender, RoutedEventArgs e)
     {
         if (findings is null) return;
         var selected = Issues.SelectedItem;
         findings.Refresh();
         if (selected is not null && Issues.Items.Contains(selected)) Issues.SelectedItem = selected;
         else if (Issues.Items.Count > 0) Issues.SelectedIndex = 0;
+        if (Issues.SelectedItem is { } current) Issues.ScrollIntoView(current);
         UpdateFindings();
         UpdateDetails();
     }
 
     private void UpdateFindings()
     {
-        int shown = Issues.Items.Count;
-        FindingCount.Text = $"{shown:N0} / {findingTotal:N0}";
+        int shown = Issues.Items.Cast<ReviewItem>().Sum(issue => issue.Occurrences);
+        FindingCount.Text = $"{shown:N0} / {findingTotal:N0}건";
         NoFindings.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
         NoFindings.Text = reportJson is null ? "검사 결과가 여기에 표시됩니다."
-            : findingTotal == 0 ? "검사 항목이 없습니다." : "일치하는 규칙이나 입력 위치가 없습니다.";
+            : findingTotal == 0 ? "보고된 항목이 없습니다." : "일치하는 항목이 없습니다. 검색어나 필터를 확인하세요.";
     }
 
     private void OnSelection(object sender, SelectionChangedEventArgs e) => UpdateDetails();
@@ -551,11 +622,11 @@ public partial class ReviewWindow : Window
     private void UpdateDetails()
     {
         if (Details is null) return;
-        var evidence = ResultsTabs.SelectedIndex == 0 && Issues?.SelectedItem is Issue issue
-            ? $"입력 위치  {issue.Location}\n규칙  {issue.Code} · {issue.Kind}\n\n{issue.Message}"
+        var evidence = ResultsTabs.SelectedIndex == 0 && Issues?.SelectedItem is ReviewItem issue
+            ? v2Report ? issue.Evidence() : $"입력 위치  {issue.Location}\n규칙  {issue.Code} · {issue.Kind}\n\n{issue.Message}"
             : ResultsTabs.SelectedIndex == 1 && Files?.SelectedItem is CheckedFile file
                 ? $"파일  {file.Path}\n크기  {file.Bytes:N0} 바이트\n\n파일 SHA-256\n{file.Sha256}"
-                : EmptyDetails;
+                : v2Report && findingTotal == 0 ? "보고된 위반이 없습니다. 출처 사용 권리와 정답 정확성은 별도로 검토하세요." : EmptyDetails;
         Details.Text = snapshot is null ? evidence : $"{evidence}\n\n검사 시점의 스냅샷\n{snapshot}";
         Details.ScrollToHome();
     }
@@ -574,7 +645,8 @@ public partial class ReviewWindow : Window
         OpenManifestButton.IsEnabled = OpenReportButton.IsEnabled = !busy;
         ContractButton.IsEnabled = ContractShaInput.IsEnabled = !busy;
         ClearContractButton.IsEnabled = !busy && SelectedContract().Requested;
-        SaveButton.IsEnabled = !busy && reportJson is not null;
+        RecheckButton.IsEnabled = !busy && liveManifest is not null;
+        SaveButton.IsEnabled = !busy && reportJson is not null && liveManifest is not null;
         ExportButton.IsEnabled = !busy && liveExport is not null;
         CancelButton.IsEnabled = inspection is not null;
         CancelButton.Visibility = inspection is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -584,6 +656,9 @@ public partial class ReviewWindow : Window
     {
         liveExport = null;
         ExportButton.IsEnabled = false;
+        ValidationState.Text = $"이전 {verdict}";
+        ExportState.Text = "재검사 필요";
+        Title = $"InsureDataGate — 재검사 필요 · {captionIdentity}";
     }
 
     private sealed record ContractInput(string? Path, string? ExpectedSha256)
@@ -595,16 +670,6 @@ public partial class ReviewWindow : Window
     private sealed record ExportInput(string Manifest, string ManifestSha256, ContractInput Contract);
 
     private sealed record InspectionReport(string SchemaVersion, string Status, string? DatasetId,
-        string? Version, string? ManifestSha256, Issue[] Issues, CheckedFile[] Files);
-    private sealed record Issue(string Code, string Location, string Message, string? Severity = null)
-    {
-        public bool RequiresReview => Code is "SOURCE_APPROVAL" or "GOLD_APPROVAL" or "SELF_REVIEW";
-        public string Kind => Severity switch
-        {
-            "INFO" => "정보",
-            "WARN" => "경고",
-            _ => RequiresReview ? "선언 확인" : Code == "CHECK_NOT_RUN" ? "미실행" : "실패",
-        };
-    }
+        string? Version, string? ManifestSha256, ReviewItem[] Issues, CheckedFile[] Files);
     private sealed record CheckedFile(string Path, string Sha256, long Bytes);
 }
