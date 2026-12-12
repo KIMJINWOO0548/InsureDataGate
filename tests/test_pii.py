@@ -1,5 +1,7 @@
+import tracemalloc
 import unittest
 
+from insuredatagate import pii
 from insuredatagate.pii import scan_scalar
 
 # These fixtures exercise shape without using production identifiers.
@@ -154,6 +156,45 @@ class PiiTests(unittest.TestCase):
             "[REDACTED:EMAIL] " + EMAIL,
             ("PII_UNMASKED", "EMAIL", "FAIL"),
         )
+
+    def test_priority_between_overlaps_preserves_separate_matches_in_source_order(self):
+        # A verified email can cover a mobile, and an account label takes
+        # precedence over an otherwise valid PAN. Adjacent hits must survive.
+        self.assert_findings(
+            f"{ACCOUNT}; {MOBILE}-00@o.invalid; bank_account={PAN}; {EMAIL}",
+            ("PII_SUSPECTED", "KR_ACCOUNT", "WARN"),
+            ("PII_UNMASKED", "EMAIL", "FAIL"),
+            ("PII_UNMASKED", "KR_ACCOUNT", "FAIL"),
+            ("PII_UNMASKED", "EMAIL", "FAIL"),
+        )
+        self.assert_findings(
+            f"pan={PAN}@o.invalid; {RRN}\u2028{MOBILE}",
+            ("PII_UNMASKED", "PAN", "FAIL"),
+            ("PII_UNMASKED", "KR_RRN", "FAIL"),
+            ("PII_UNMASKED", "KR_MOBILE", "FAIL"),
+        )
+
+    def test_stream_preserves_mask_failure_and_each_occurrence(self):
+        value = f"{EMAIL}\r\n{MOBILE}; {ACCOUNT}; {RRN}\n{PAN}"
+        stream = pii.iter_findings(value, kind="EMAIL")
+        self.assertIs(iter(stream), stream)
+        self.assertEqual(tuple(stream), scan_scalar(value, kind="EMAIL"))
+
+    def test_dense_line_does_not_buffer_all_candidates(self):
+        value = "x@o.invalid " * 8192
+        if tracemalloc.is_tracing():
+            self.skipTest("Memory tracing already active")
+        tracemalloc.start()
+        try:
+            findings = scan_scalar(value)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(len(findings), 8192)
+        self.assertTrue(all(finding.kind == "EMAIL" for finding in findings))
+        # Includes the public tuple result. A list of match objects per hit
+        # is much larger than the line itself.
+        self.assertLess(peak, len(value) * 8)
 
     def test_finding_carries_no_raw_value(self):
         findings = scan_scalar(EMAIL)

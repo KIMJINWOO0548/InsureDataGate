@@ -18,7 +18,7 @@ from .data_contract import (
     parse_contract,
     pii_kind_for_column,
 )
-from .pii import scan_scalar
+from .pii import iter_findings
 from .report_v2 import SCHEMA_VERSION as REPORT_V2
 from .report_v2 import EventCollector
 
@@ -398,7 +398,7 @@ def _load_pinned_contract(manifest_path, manifest, core, contract_path, expected
 
 def _scan_value(events, value, location, kind=None):
     if isinstance(value, str):
-        for finding in scan_scalar(value, kind=kind):
+        for finding in iter_findings(value, kind=kind):
             events.add("pii", finding.code, location, severity=finding.severity, kind=finding.kind)
         return
     if kind is not None and value is not None:
