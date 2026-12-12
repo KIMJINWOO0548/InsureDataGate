@@ -8,6 +8,11 @@ SCHEMA_VERSION = "insuredatagate.report.v2"
 POLICY_VERSION = "insuredatagate.policy.v1"
 GATES = ("integrity", "pii", "contract")
 DETAIL_LIMIT = 200
+_SEVERITIES = {
+    "CONTRACT_COLUMN_ADDED": "INFO",
+    "CONTRACT_LOW_SAMPLE": "INFO",
+    "PII_SUSPECTED": "WARN",
+}
 KINDS = {"KR_RRN", "KR_ACCOUNT", "PAN", "KR_MOBILE", "EMAIL"}
 CODES = {
     "integrity": {
@@ -84,6 +89,14 @@ _SLOT_LIMITS = {
 }
 
 
+def severity_for(code):
+    return _SEVERITIES.get(code, "FAIL")
+
+
+def review_order(code):
+    return ("FAIL", "WARN", "INFO").index(severity_for(code)), code
+
+
 def public_event(event):
     """Project a report event for HTML, even when its caller supplied the report."""
     if type(event) is not dict:
@@ -105,12 +118,7 @@ def public_event(event):
         int(index) > _SLOT_LIMITS[slot] for slot, index in _ORDINAL.findall(location)
     ):
         return None
-    expected = {
-        "CONTRACT_COLUMN_ADDED": "INFO",
-        "CONTRACT_LOW_SAMPLE": "INFO",
-        "PII_SUSPECTED": "WARN",
-    }
-    if severity != expected.get(code, "FAIL"):
+    if type(severity) is not str or severity != severity_for(code):
         return None
     if code.startswith("PII_") and (type(kind) is not str or kind not in KINDS):
         return None
@@ -123,6 +131,7 @@ class EventCollector:
         self.counts = Counter()
         self.coverage = dict.fromkeys(GATES, True)
         self.failures = set()
+        self._representatives = {}
         self._keys = []
         self._events = []
 
@@ -135,8 +144,15 @@ class EventCollector:
             for part in re.split(r"([0-9]+)", location)
         )
         key = (gate, code, coordinate, kind or "")
-        index = bisect_right(self._keys, key)
-        if index >= DETAIL_LIMIT:
+        group = (gate, code, kind)
+        priority = (review_order(code), key)
+        leader = self._representatives.get(group)
+        if (
+            leader
+            and priority >= leader[0]
+            and len(self._keys) + len(self._representatives) == DETAIL_LIMIT
+            and priority >= self._keys[-1]
+        ):
             return
         summary = f"[REDACTED:{kind}]" if kind is not None else code
         event = {
@@ -150,9 +166,21 @@ class EventCollector:
             event["kind"] = kind
         if metrics is not None:
             event["metrics"] = metrics
-        self._keys.insert(index, key)
+        # Reserve the earliest coordinate of every policy group. Keep the best
+        # remaining details in priority order, never buffering the full stream.
+        if leader is None or priority < leader[0]:
+            self._representatives[group] = (priority, event)
+            if leader is None:
+                self._trim()
+                return
+            priority, event = leader
+        index = bisect_right(self._keys, priority)
+        self._keys.insert(index, priority)
         self._events.insert(index, event)
-        if len(self._events) > DETAIL_LIMIT:
+        self._trim()
+
+    def _trim(self):
+        if len(self._events) + len(self._representatives) > DETAIL_LIMIT:
             self._keys.pop()
             self._events.pop()
 
@@ -173,13 +201,17 @@ class EventCollector:
             for gate, complete in self.coverage.items()
         }
         passed = all(check["status"] == "PASS" for check in checks.values())
+        retained = list(self._representatives.values()) + list(
+            zip(self._keys, self._events)
+        )
+        retained.sort(key=lambda item: item[0][1])
         return {
             "schema_version": SCHEMA_VERSION,
             "status": "PASS" if passed else "BLOCK",
             "checks": checks,
-            "events": list(self._events),
+            "events": [event for _, event in retained],
             "counts": dict(sorted(self.counts.items())),
-            "omitted_events": self.counts.total() - len(self._events),
+            "omitted_events": self.counts.total() - len(retained),
             "manifest_sha256": manifest_sha256 if passed else None,
             "contract_sha256": contract_sha256 if passed else None,
             "policy_version": POLICY_VERSION,

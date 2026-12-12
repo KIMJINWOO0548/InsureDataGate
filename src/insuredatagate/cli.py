@@ -10,6 +10,7 @@ from .comparison import compare, review
 from .duplicate_review import review_duplicates
 from .fact_review import PROFILE, review_facts
 from .report_v2 import SCHEMA_VERSION as REPORT_V2
+from .report_v2 import review_order, severity_for
 from .reporting import render_html
 from .rights_review import PURPOSES, review_rights
 from .validator import (
@@ -160,9 +161,14 @@ def main(argv: list[str] | None = None) -> int:
             if args.json:
                 print(json.dumps(report, ensure_ascii=True, indent=2))
             elif report.get("schema_version") == REPORT_V2:
-                print(f"{report['status']}: {sum(report['counts'].values())} event(s)")
-                for event in report["events"]:
-                    print(f"  {event['code']} at {event['location']}: {event['summary']}")
+                print(f"{report['status']}: {sum(report['counts'].values())} event(s), "
+                      f"{report['omitted_events']} omitted")
+                for code in sorted(report["counts"], key=review_order):
+                    print(f"  {severity_for(code)} {code} ({report['counts'][code]})")
+                    for event in report["events"]:
+                        if event["code"] == code:
+                            detail = " " + event["summary"] if "kind" in event else ""
+                            print(f"    {event['location']}{detail}")
             elif args.command == "review-duplicates":
                 if report["reason"]:
                     print(f"{report['status']}: {report['reason']}")
