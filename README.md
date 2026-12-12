@@ -20,7 +20,8 @@
 
 - **차단 원인 확인** · [Windows 앱](docs/windows-app.md)에서는 검사별 필터, 규칙·위치·개인정보 유형 검색과 F5 재검사를 사용합니다. [모바일 보고서](docs/images/gate-review-mobile.png)에서는 판정 아래의 링크로 첫 조치에 바로 이동합니다.
 - **진단 범위** · 무결성, 개인정보 보호, 데이터 계약의 검사 상태를 구분합니다. 최대 200건의 위치만 표시해도 전체 발생 건수를 유지합니다. v2 보고서에는 원문·데이터셋 ID·파일 경로를 표시하지 않습니다.
-- **실행 범위** · v2는 `check`와 `export-inputs`에서 사용합니다. 아래의 릴리스 비교·검토 명령과 `insurance-demo-v2`는 기존 v1 매니페스트용입니다. [v2 설계](docs/INSUREDATAGATE_V2_DESIGN.md)와 [검토 흐름과 통과 조건](docs/V2_RELEASE_REVIEW.md)에 제한 사항을 기록했습니다.
+- **재검사 비교** · 같은 계약으로 다시 검사하면 Windows의 `Ctrl+D`에서 직전 검사와 달라진 규칙을 확인할 수 있습니다. 두 릴리스의 파일이 따로 있으면 [`compare-gates` 사용법](docs/GATE_RECHECK.md)을 따르세요. [비교 화면](docs/images/gate-comparison.png)과 [모바일 화면](docs/images/gate-comparison-mobile.png)에서 차단 건수가 그대로인 채 사유가 바뀐 사례를 볼 수 있습니다.
+- **실행 범위** · v2는 `check`, `compare-gates`, `export-inputs`에서 사용합니다. 기존 `compare`, `review`와 `insurance-demo-v2` 예제는 v1 매니페스트용입니다. [v2 설계](docs/INSUREDATAGATE_V2_DESIGN.md)와 [검토 흐름과 통과 조건](docs/V2_RELEASE_REVIEW.md)에 제한 사항을 기록했습니다.
 
 ## 빠른 시작
 
@@ -109,6 +110,7 @@ Windows x64/Python 3.12에서 선택적 화면 검증을 재현하려면 설치�
 py -3.12 -m venv .runtime/browser-env
 .\.runtime\browser-env\Scripts\python.exe -m pip install --require-hashes -r requirements-browser.lock
 .\.runtime\browser-env\Scripts\python.exe scripts/check_report_browser.py
+.\.runtime\browser-env\Scripts\python.exe scripts/check_gate_browser.py
 ```
 
 배포물 검사는 별도 환경에서 `requirements-build.lock`을 `pip install --require-hashes -r requirements-build.lock`으로 설치한 뒤 `python scripts/check_distribution.py`로 실행합니다. CI에서는 선택적 Playwright 의존성도 hash로 고정하고 고립된 Chromium으로 같은 화면 회귀를 실행합니다. UI 출처·라이선스·채택 범위는 [UI_REFERENCES.md](docs/UI_REFERENCES.md)에 기록했습니다.
