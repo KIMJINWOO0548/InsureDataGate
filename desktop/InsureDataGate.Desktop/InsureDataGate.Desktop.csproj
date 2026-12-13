@@ -8,5 +8,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><Resource Include="Assets/insuredatagate.ico" /></ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets/insuredatagate.ico" />
+    <Resource Include="Assets/verification.png" />
+  </ItemGroup>
 </Project>

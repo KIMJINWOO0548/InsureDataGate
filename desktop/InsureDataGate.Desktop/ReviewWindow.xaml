@@ -4,38 +4,45 @@
         Title="InsureDataGate — 데이터 출고 검토" Icon="Assets/insuredatagate.ico"
         Width="1140" Height="740" MinWidth="650" MinHeight="410"
         FontFamily="Segoe UI, Malgun Gothic" FontSize="14" Language="ko-KR"
-        Background="#F4F7F6" Foreground="#12333D" UseLayoutRounding="True"
+        Background="#F3F6FC" Foreground="#15233F" UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver"
         PreviewKeyDown="OnKey" Closing="OnClosing">
   <Window.Resources>
-    <SolidColorBrush x:Key="Ink" Color="#12333D"/>
-    <SolidColorBrush x:Key="Teal" Color="#00675E"/>
+    <SolidColorBrush x:Key="Accent" Color="#2954CC"/>
+    <SolidColorBrush x:Key="Ink" Color="#15233F"/>
+    <SolidColorBrush x:Key="Teal" Color="#007362"/>
     <SolidColorBrush x:Key="Warning" Color="#80500B"/>
-    <SolidColorBrush x:Key="Blocked" Color="#A22D39"/>
-    <SolidColorBrush x:Key="Muted" Color="#49636A"/>
-    <SolidColorBrush x:Key="Line" Color="#C9D8D7"/>
+    <SolidColorBrush x:Key="Blocked" Color="#B32942"/>
+    <SolidColorBrush x:Key="Muted" Color="#53637F"/>
+    <SolidColorBrush x:Key="Line" Color="#DCE3EE"/>
     <Style TargetType="Button">
-      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Padding" Value="12,5"/>
       <Setter Property="Margin" Value="0,0,6,4"/>
       <Setter Property="Background" Value="White"/>
-      <Setter Property="BorderBrush" Value="#A2B7BA"/>
+      <Setter Property="BorderBrush" Value="#C9D4E5"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="4"
+            <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7"
                     Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ButtonGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" FontSize="16"
+                           Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ButtonGlyph" Property="Visibility" Value="Collapsed"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="#D9F2EB"/>
+                <Setter TargetName="Face" Property="Background" Value="#ECF2FF"/>
                 <Setter Property="Foreground" Value="{StaticResource Ink}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="#B0DFD7"/>
+                <Setter TargetName="Face" Property="Background" Value="#D5E3FF"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="Face" Property="BorderBrush" Value="#CD7900"/>
@@ -53,8 +60,8 @@
     </Style>
     <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="Background" Value="{StaticResource Teal}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Teal}"/>
+      <Setter Property="Background" Value="{StaticResource Accent}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
     </Style>
     <Style TargetType="DataGrid">
       <Setter Property="AutoGenerateColumns" Value="False"/>
@@ -63,15 +70,17 @@
       <Setter Property="SelectionMode" Value="Single"/>
       <Setter Property="HeadersVisibility" Value="Column"/>
       <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-      <Setter Property="HorizontalGridLinesBrush" Value="#DEE8E7"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="#E8EDF6"/>
       <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="FontWeight" Value="Normal"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="MinRowHeight" Value="36"/>
+      <Setter Property="MinRowHeight" Value="42"/>
       <Setter Property="RowHeaderWidth" Value="0"/>
-      <Setter Property="AlternatingRowBackground" Value="#F4F7F6"/>
+      <Setter Property="AlternatingRowBackground" Value="White"/>
     </Style>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Background" Value="#E4EDEB"/>
+      <Setter Property="Background" Value="#F1F5FC"/>
       <Setter Property="Padding" Value="8,6"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -80,7 +89,7 @@
       <Setter Property="BorderThickness" Value="0"/>
       <Style.Triggers>
         <Trigger Property="IsSelected" Value="True">
-          <Setter Property="Background" Value="#C3E7DF"/>
+          <Setter Property="Background" Value="#E1EBFF"/>
           <Setter Property="Foreground" Value="{StaticResource Ink}"/>
         </Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -126,6 +135,7 @@
       <Setter Property="FontWeight" Value="Bold"/>
       <Style.Triggers>
         <Trigger Property="Text" Value="PASS"><Setter Property="Foreground" Value="{StaticResource Teal}"/></Trigger>
+        <Trigger Property="Text" Value="보관된 BLOCK"><Setter Property="Foreground" Value="{StaticResource Blocked}"/></Trigger>
         <Trigger Property="Text" Value="BLOCK"><Setter Property="Foreground" Value="{StaticResource Blocked}"/></Trigger>
         <Trigger Property="Text" Value="FAIL"><Setter Property="Foreground" Value="{StaticResource Blocked}"/></Trigger>
         <Trigger Property="Text" Value="FAIL (미완료)"><Setter Property="Foreground" Value="{StaticResource Blocked}"/></Trigger>
@@ -137,9 +147,115 @@
       <Setter Property="Margin" Value="8,0,0,0"/>
     </Style>
     <Style TargetType="TabItem">
-      <Setter Property="Padding" Value="14,7"/>
+      <Setter Property="Padding" Value="14,14"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Underline" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="0,0,0,3">
+              <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Underline" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Underline" Property="Background" Value="#EFF4FF"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Underline" Property="Background" Value="#E2EAFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabControl">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <Border CornerRadius="12" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="1,0,1,8">
+              <DockPanel>
+                <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="8,0">
+                  <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
+                </Border>
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+              </DockPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Padding" Value="11,6"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="Choice" Focusable="False" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Face" Background="White" CornerRadius="7" BorderThickness="1" BorderBrush="#CBD4E2">
+                      <DockPanel Margin="11,5">
+                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"/>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#F2F6FF"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+                <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center"/>
+              </ToggleButton>
+              <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                <Border Background="White" Padding="4" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ScrollViewer MaxHeight="280"><ItemsPresenter/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="10,7"/></Style>
+    <Style x:Key="Input" TargetType="TextBox">
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Frame" Background="#FBFCFF" BorderBrush="#BBC7DB" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Frame" Property="Background" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Step" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="0,0,0,10"/>
+    </Style>
+    <Style x:Key="Glyph" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="FontSize" Value="17"/>
     </Style>
   </Window.Resources>
   <ScrollViewer x:Name="Surface" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
@@ -154,20 +270,22 @@
         <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <Border Background="{StaticResource Ink}" Padding="18,11,14,7">
+      <Border Background="White" Padding="24,13,22,9" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
         <DockPanel>
           <StackPanel x:Name="Brand" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,22,4">
-            <Image Source="Assets/insuredatagate.ico" Width="32" Height="32" Margin="0,0,8,0"/>
-            <TextBlock Text="InsureDataGate" Foreground="White" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Border Background="{StaticResource Accent}" CornerRadius="9" Width="34" Height="34" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Glyph}" Text="&#xEA18;" Foreground="White" FontSize="21" HorizontalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="InsureDataGate" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+            <TextBlock Text="오프라인" Foreground="{StaticResource Teal}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
           </StackPanel>
           <WrapPanel x:Name="Toolbar" HorizontalAlignment="Right" KeyboardNavigation.TabNavigation="Local">
-            <Button x:Name="OpenManifestButton" Click="OnOpenManifest" ToolTip="Ctrl+O"
-                    Content="매니페스트 열기" Background="#ADEBDA" BorderBrush="#ADEBDA"/>
-            <Button x:Name="OpenReportButton" Click="OnOpenReport" ToolTip="Ctrl+Shift+O" Content="저장 보고서 열기"/>
-            <Button x:Name="RecheckButton" Click="OnRecheck" ToolTip="마지막 매니페스트 다시 검사 (F5)" Content="재검사  F5" IsEnabled="False"/>
-            <Button x:Name="SaveButton" Click="OnSaveReport" ToolTip="Ctrl+S" Content="보고서 저장" IsEnabled="False"/>
+            <Button x:Name="NewInspectionButton" Click="OnNewInspection" Content="새 검사" Tag="&#xE710;" Visibility="Collapsed"/>
+            <Button x:Name="OpenReportButton" Click="OnOpenReport" ToolTip="Ctrl+Shift+O" Content="저장 보고서 열기" Tag="&#xE8E5;"/>
+            <Button x:Name="RecheckButton" Click="OnRecheck" ToolTip="마지막 매니페스트 다시 검사 (F5)" Content="재검사  F5" Tag="&#xE72C;" Visibility="Collapsed" IsEnabled="False"/>
+            <Button x:Name="SaveButton" Click="OnSaveReport" ToolTip="Ctrl+S" Content="보고서 저장" Tag="&#xE74E;" Visibility="Collapsed" IsEnabled="False"/>
             <Button x:Name="CancelButton" Click="OnCancel" ToolTip="Esc" Content="검사 취소" IsEnabled="False" Visibility="Collapsed"/>
-            <ComboBox x:Name="ZoomSelector" AutomationProperties.Name="글자 배율" MinWidth="86" MinHeight="34"
+            <ComboBox x:Name="ZoomSelector" AutomationProperties.Name="글자 배율" MinWidth="86" MinHeight="36"
                       SelectedIndex="0" SelectionChanged="OnZoom" VerticalAlignment="Top" Margin="4,0,0,4">
               <ComboBoxItem Content="100%"/>
               <ComboBoxItem Content="125%"/>
@@ -176,21 +294,7 @@
           </WrapPanel>
         </DockPanel>
       </Border>
-      <Border Grid.Row="1" Background="#E4EDEB" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,9,12,5">
-        <WrapPanel KeyboardNavigation.TabNavigation="Local">
-          <Button x:Name="ContractButton" Click="OnSelectContract" Content="계약 파일 선택"/>
-          <Button x:Name="ClearContractButton" Click="OnClearContract" Content="계약 해제" IsEnabled="False"/>
-          <TextBlock x:Name="ContractSelection" Text="계약 미선택" VerticalAlignment="Center" Margin="4,0,16,4"/>
-          <StackPanel Orientation="Horizontal">
-            <Label Target="{Binding ElementName=ContractShaInput}" Content="기대 SHA-256" VerticalAlignment="Center" Margin="0,0,6,4"/>
-            <TextBox x:Name="ContractShaInput" AutomationProperties.Name="검토한 계약 파일의 기대 SHA-256"
-                     TextChanged="OnContractHashChanged" FontFamily="Consolas" Width="360" MaxLength="64"
-                     MinHeight="34" Padding="7,3" VerticalContentAlignment="Center" Margin="0,0,6,4"
-                     ToolTip="검토한 기준 계약의 소문자 16진수 64자"/>
-          </StackPanel>
-        </WrapPanel>
-      </Border>
-      <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,13">
+      <Border x:Name="VerdictBand" Grid.Row="2" Visibility="Collapsed" Background="White" CornerRadius="13" Margin="20,16,20,0" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="24,19">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -201,49 +305,107 @@
             <ColumnDefinition Width="2*"/>
           </Grid.ColumnDefinitions>
           <StackPanel x:Name="VerdictPanel" VerticalAlignment="Center" Margin="0,0,16,0">
-            <TextBlock x:Name="ValidationState" Style="{StaticResource State}" FontSize="25" Text="대기"/>
-            <TextBlock x:Name="Status" Text="검사할 매니페스트를 열거나 이 창에 놓으세요." FontWeight="SemiBold"
-                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,2,0,0"/>
-            <TextBlock x:Name="Summary" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"
-                       TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="VerdictIcon" Style="{StaticResource Glyph}" FontSize="26" Margin="0,0,12,0"/>
+              <TextBlock x:Name="VerdictTitle" FontWeight="Bold" FontSize="25" VerticalAlignment="Center"/>
+              <Border x:Name="VerdictChip" CornerRadius="5" Margin="12,0,0,0" VerticalAlignment="Center" Padding="9,4">
+                <TextBlock x:Name="ValidationState" Style="{StaticResource State}" FontSize="13" Text="대기"/>
+              </Border>
+            </StackPanel>
+            <TextBlock x:Name="Status" Text="JSON 파일을 이 창에 놓거나 Ctrl+O로 여세요." FontWeight="SemiBold"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,2"/>
+            <TextBlock x:Name="Summary" Style="{StaticResource Label}"/>
           </StackPanel>
           <Border Grid.Column="1" x:Name="GatePanel" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="8,0,0,0">
             <UniformGrid Columns="3">
               <StackPanel Style="{StaticResource Gate}">
-                <TextBlock Text="무결성" Style="{StaticResource Label}"/>
+                <TextBlock Text="무결성" Style="{StaticResource Label}" Margin="0,0,0,6"/>
                 <TextBlock x:Name="IntegrityState" Text="대기" Style="{StaticResource State}"/>
               </StackPanel>
               <StackPanel Style="{StaticResource Gate}">
-                <TextBlock Text="개인정보" Style="{StaticResource Label}"/>
+                <TextBlock Text="개인정보" Style="{StaticResource Label}" Margin="0,0,0,6"/>
                 <TextBlock x:Name="PiiState" Text="대기" Style="{StaticResource State}"/>
               </StackPanel>
               <StackPanel Style="{StaticResource Gate}">
-                <TextBlock Text="데이터 계약" Style="{StaticResource Label}"/>
+                <TextBlock Text="데이터 계약" Style="{StaticResource Label}" Margin="0,0,0,6"/>
                 <TextBlock x:Name="ContractState" Text="대기" Style="{StaticResource State}"/>
               </StackPanel>
             </UniformGrid>
           </Border>
         </Grid>
       </Border>
-      <Grid Grid.Row="3" x:Name="Welcome" Margin="20,16">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel MaxWidth="680" VerticalAlignment="Center" Margin="24,12">
-            <TextBlock Text="출고 전, 합성 데이터 검사" FontSize="26" FontWeight="Bold" TextWrapping="Wrap"/>
-            <TextBlock Text="매니페스트와 참조 파일을 이 컴퓨터에서만 검사합니다. 실제 고객 데이터는 넣지 마세요."
-                       Style="{StaticResource Label}" Margin="0,8,0,20"/>
-            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,1" Padding="0,14">
+      <Grid Grid.Row="3" x:Name="Welcome" Margin="28,20" MaxWidth="1040" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="41*"/>
+          <ColumnDefinition Width="59*"/>
+        </Grid.ColumnDefinitions>
+        <Border x:Name="Intro" CornerRadius="20,0,0,20">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0.85,1">
+              <GradientStop Color="#101D42" Offset="0"/>
+              <GradientStop Color="#193470" Offset=".6"/>
+              <GradientStop Color="#112247" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+          <Grid Margin="0,36">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <StackPanel Margin="36,0">
+              <TextBlock Text="RELEASE CHECK   /   V2" Foreground="#91F1E2" FontSize="12" FontWeight="SemiBold" FontFamily="Consolas"/>
+              <TextBlock Text="데이터 출고 검사" Foreground="White" FontSize="30" FontWeight="Bold" Margin="0,10,0,10"/>
+              <TextBlock Foreground="#DBE4FF" Text="무결성, 개인정보 보호, 데이터 계약을&#10;이 컴퓨터에서 함께 확인합니다." TextWrapping="Wrap" LineHeight="23" FontSize="15"/>
+            </StackPanel>
+            <Image x:Name="VerificationArtwork" Grid.Row="1" Source="Assets/verification.png"
+                   MaxHeight="246" MinHeight="146" Margin="22,10" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <StackPanel Grid.Row="2" Margin="36,0">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE72E;" Style="{StaticResource Glyph}" Foreground="#91F1E2" Margin="0,0,8,0"/>
+                <TextBlock Text="합성 데이터 전용" Foreground="White" FontWeight="Bold"/>
+              </StackPanel>
+              <TextBlock Foreground="#DBE4FF" Text="실제 고객 데이터는 넣지 마세요." TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Grid>
+        </Border>
+        <Border x:Name="StartPanel" Grid.Column="1" Background="White" CornerRadius="0,20,20,0"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,1,1,1" Padding="42,32">
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="CompactPrivacy" Visibility="Collapsed" Text="합성 데이터 전용 · 실제 고객 데이터는 넣지 마세요."
+                       Foreground="{StaticResource Teal}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <TextBlock Text="새 검사" Foreground="{StaticResource Ink}" FontWeight="Bold" FontSize="26"/>
+            <TextBlock Text="v2는 기준 계약과 별도로 확인한 해시가 필요합니다." Style="{StaticResource Label}" Margin="0,6,0,24"/>
+            <TextBlock Text="기준 계약" Style="{StaticResource Step}"/>
+            <DockPanel LastChildFill="True" Margin="0,0,0,12">
+              <Button x:Name="ContractButton" Click="OnSelectContract" Tag="&#xE8E5;" Content="계약 파일 선택" MinHeight="38"/>
+              <Button x:Name="ClearContractButton" DockPanel.Dock="Right" Click="OnClearContract" Content="해제" Visibility="Collapsed" IsEnabled="False"
+                      Margin="4,0,0,4" BorderBrush="Transparent" Foreground="{StaticResource Accent}"/>
+              <TextBlock x:Name="ContractSelection" Text="선택한 파일 없음" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="7,0,0,4"/>
+            </DockPanel>
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock x:Name="PinHint" DockPanel.Dock="Right" Text="0 / 64" Foreground="{StaticResource Muted}"
+                         FontSize="13" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+              <Label Target="{Binding ElementName=ContractShaInput}" Content="기대 SHA-256" FontWeight="SemiBold" Padding="0" Foreground="{StaticResource Ink}"/>
+            </DockPanel>
+            <TextBox x:Name="ContractShaInput" Style="{StaticResource Input}" AutomationProperties.Name="검토한 계약 파일의 기대 SHA-256"
+                     TextChanged="OnContractHashChanged" FontFamily="Consolas" FontSize="14" MaxLength="65" MinHeight="41"
+                     Padding="10,8" TextWrapping="Wrap" ToolTip="검토한 기준 계약의 소문자 16진수 64자"/>
+            <TextBlock Text="검토한 계약의 소문자 16진수 64자를 붙여 넣으세요." Style="{StaticResource Label}" Margin="0,7,0,20"/>
+            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,18,0,0">
               <StackPanel>
-                <TextBlock Text="v2 검사 시작" FontWeight="Bold" Foreground="{StaticResource Teal}"/>
-                <TextBlock Text="검토한 계약 파일을 선택하고 별도로 확인한 기대 SHA-256을 입력하세요. 그런 다음 Ctrl+O로 매니페스트를 여세요."
-                           TextWrapping="Wrap" Margin="0,5,0,0"/>
+                <TextBlock Text="검사할 데이터셋" Style="{StaticResource Step}"/>
+                <Button x:Name="OpenManifestButton" Click="OnOpenManifest" Style="{StaticResource Action}" Tag="&#xE8E5;"
+                        ToolTip="Ctrl+O" MinHeight="48" FontSize="16" Content="매니페스트 열기" Margin="0"/>
+                <TextBlock x:Name="StartMessage" Text="{Binding Text, ElementName=Status}" Style="{StaticResource Label}"
+                           Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="v1 데이터셋은 기준 계약 없이 바로 열 수 있습니다." Style="{StaticResource Label}" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>
-            <TextBlock Text="이전 검사 확인" FontWeight="Bold" Margin="0,14,0,4"/>
-            <TextBlock Text="Ctrl+Shift+O로 저장한 보고서를 열 수 있습니다. 보관된 결과는 읽기 전용입니다." TextWrapping="Wrap"/>
           </StackPanel>
-        </ScrollViewer>
+        </Border>
       </Grid>
-      <Grid Grid.Row="3" x:Name="ReviewArea" Margin="18,15" Visibility="Collapsed">
+      <Grid Grid.Row="3" x:Name="ReviewArea" Margin="20,14" Visibility="Collapsed">
         <Grid.RowDefinitions>
           <RowDefinition Height="*"/>
           <RowDefinition x:Name="EvidenceSpace" Height="0"/>
@@ -257,14 +419,14 @@
                     BorderBrush="{StaticResource Line}" Padding="0">
           <TabItem x:Name="IssuesTab" Header="검사 항목">
             <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="8,8,8,4">
+              <DockPanel DockPanel.Dock="Top" Margin="14,14,14,4">
                 <TextBlock x:Name="FindingCount" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Text="0건"/>
                 <Label DockPanel.Dock="Left" Target="{Binding ElementName=FindingSearch}" Content="검색" VerticalAlignment="Center"/>
-                <TextBox x:Name="FindingSearch" AutomationProperties.Name="규칙 또는 입력 위치 검색"
+                <TextBox x:Name="FindingSearch" Style="{StaticResource Input}" AutomationProperties.Name="규칙 또는 입력 위치 검색"
                          ToolTip="규칙, 위치, 검사 영역 또는 개인정보 유형 검색 (Ctrl+F)"
                          TextChanged="OnSearch" IsEnabled="False" Padding="6,4" VerticalContentAlignment="Center"/>
               </DockPanel>
-              <WrapPanel x:Name="ReviewFilters" DockPanel.Dock="Top" Visibility="Collapsed" Margin="6,6,0,0">
+              <WrapPanel x:Name="ReviewFilters" DockPanel.Dock="Top" Visibility="Collapsed" Margin="14,6,0,8">
                 <ComboBox x:Name="GateFilter" SelectedValuePath="Tag" SelectedIndex="0"
                           AutomationProperties.Name="검사 영역" SelectionChanged="OnSearch" MinHeight="32" Margin="0,0,6,4">
                   <ComboBoxItem Content="모든 검사" Tag=""/>
@@ -284,8 +446,18 @@
               <Grid>
                 <DataGrid x:Name="Issues" SelectionChanged="OnSelection" AutomationProperties.Name="검사 항목 목록">
                   <DataGrid.Columns>
-                    <DataGridTextColumn Header="유형" Binding="{Binding Kind}" Width="0.65*" MinWidth="76" ElementStyle="{StaticResource Kind}"/>
-                    <DataGridTextColumn Header="규칙" Binding="{Binding Code}" Width="1.55*" MinWidth="160" ElementStyle="{StaticResource Cell}"/>
+                    <DataGridTextColumn Header="판정" Binding="{Binding Kind}" Width="0.55*" MinWidth="76" ElementStyle="{StaticResource Kind}"/>
+                    <DataGridTemplateColumn Header="검사 규칙" SortMemberPath="Code" Width="1.72*" MinWidth="160">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="8,8" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding RuleName}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Code}" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                       FontFamily="Consolas" FontSize="13" Margin="0,3,0,0"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="입력 위치" Binding="{Binding Location}" Width="1.4*" MinWidth="120" ElementStyle="{StaticResource Cell}"/>
                   </DataGrid.Columns>
                 </DataGrid>
@@ -301,10 +473,35 @@
               </DataGrid.Columns>
             </DataGrid>
           </TabItem>
+          <TabItem x:Name="PiiTab" Header="개인정보 유형" Visibility="Collapsed"
+                   AutomationProperties.AcceleratorKey="Ctrl+I" ToolTip="규칙과 개인정보 유형별 건수 (Ctrl+I)">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Background="#F3F6FC" Padding="12,10">
+                <StackPanel>
+                  <TextBlock x:Name="PiiOverview" TextWrapping="Wrap" FontWeight="Bold"/>
+                  <TextBlock Text="같은 행에서도 규칙이 여러 번 일치할 수 있습니다." Margin="0,6,0,0"
+                             Style="{StaticResource Label}" FontWeight="Normal"/>
+                </StackPanel>
+              </Border>
+              <DataGrid x:Name="PiiKinds" SelectionChanged="OnSelection" AutomationProperties.Name="규칙별 개인정보 유형과 위치 건수"
+                        FontWeight="Normal" Background="White">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="개인정보 유형" Binding="{Binding Title}" Width="1.65*" MinWidth="97" ElementStyle="{StaticResource Cell}"/>
+                  <DataGridTextColumn Header="규칙" Binding="{Binding Label}" Width="1.4*" MinWidth="85" ElementStyle="{StaticResource Kind}"/>
+                  <DataGridTextColumn Header="관찰" Binding="{Binding Count, StringFormat=N0}" Width="1*" MinWidth="55"
+                                      HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
+                  <DataGridTextColumn Header="위치" Binding="{Binding Retained, StringFormat=N0}" Width="1*" MinWidth="55"
+                                      HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
+                  <DataGridTextColumn Header="생략" Binding="{Binding Omitted, StringFormat=N0}" Width="1*" MinWidth="55"
+                                      HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </TabItem>
           <TabItem x:Name="ChangesTab" Header="재검사 비교" Visibility="Collapsed"
                    AutomationProperties.AcceleratorKey="Ctrl+D" ToolTip="직전 검사와 비교 (Ctrl+D)">
             <DockPanel>
-              <Border DockPanel.Dock="Top" Background="#F4F7F6" Padding="12,10">
+              <Border DockPanel.Dock="Top" Background="#F3F6FC" Padding="12,10">
                 <StackPanel>
                   <TextBlock x:Name="ChangeSummary" TextWrapping="Wrap" FontWeight="Bold" AutomationProperties.LiveSetting="Polite"/>
                   <TextBlock x:Name="ChangeGates" Style="{StaticResource Label}" FontWeight="Normal" Margin="0,6,0,0"/>
@@ -313,7 +510,7 @@
               <DataGrid x:Name="RuleChanges" SelectionChanged="OnSelection" AutomationProperties.Name="규칙별 전체 건수 비교"
                         FontWeight="Normal" Background="White">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="규칙" Binding="{Binding Code}" Width="2.6*" MinWidth="146" ElementStyle="{StaticResource Cell}"/>
+                  <DataGridTextColumn Header="규칙" Binding="{Binding DisplayName}" SortMemberPath="Code" Width="2.6*" MinWidth="146" ElementStyle="{StaticResource Cell}"/>
                   <DataGridTextColumn Header="직전" Binding="{Binding Before, StringFormat=N0, TargetNullValue=—}" Width="1*" MinWidth="60"
                                       HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
                   <DataGridTextColumn Header="이번" Binding="{Binding After, StringFormat=N0, TargetNullValue=—}" Width="1*" MinWidth="60"
@@ -325,23 +522,44 @@
           </TabItem>
         </TabControl>
         <GridSplitter x:Name="Splitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" AutomationProperties.Name="상세 패널 너비"/>
-        <Border x:Name="EvidencePanel" Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="White">
+        <Border x:Name="EvidencePanel" Grid.Column="2" CornerRadius="12" Padding="0,1" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="White">
           <DockPanel>
-            <Border DockPanel.Dock="Top" Padding="16,10" Background="#E4EDEB">
-              <TextBlock x:Name="EvidenceHeading" Text="검사 근거와 조치" FontWeight="Bold"/>
+            <Border DockPanel.Dock="Top" Padding="18,14" Background="White" CornerRadius="11,11,0,0" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}">
+              <TextBlock TextWrapping="Wrap" x:Name="EvidenceHeading" Text="검사 근거와 조치" Foreground="{StaticResource Accent}" FontSize="16" FontWeight="Bold"/>
             </Border>
             <Button x:Name="OpenCurrentRule" DockPanel.Dock="Bottom" Visibility="Collapsed" Click="OnOpenCurrentRule"
                     Style="{StaticResource Action}" Content="현재 검사 항목에서 보기" Margin="14,0,14,12"/>
-            <TextBox x:Name="Details" Text="목록에서 검사 항목이나 확인한 파일을 선택하세요."
-                     Foreground="{StaticResource Ink}" Margin="14,12,8,12"
+            <Border x:Name="RateChart" DockPanel.Dock="Top" Visibility="Collapsed"
+                    Background="#F3F6FC" Margin="18,14,18,0" Padding="14,12" CornerRadius="9">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBlock x:Name="RateDelta" DockPanel.Dock="Right" FontWeight="Bold" Foreground="{StaticResource Blocked}"/>
+                  <TextBlock Text="NULL 비율 변화" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Margin="0,2,0,2">
+                  <TextBlock Text="기준" Width="55" Style="{StaticResource Label}"/>
+                  <TextBlock x:Name="BaselinePct" DockPanel.Dock="Right" Width="99" TextAlignment="Right" FontWeight="SemiBold"/>
+                  <ProgressBar x:Name="BaselineRate" AutomationProperties.Name="기준 NULL 비율" Minimum="0" Maximum="100"
+                               Background="#DCE4F4" BorderThickness="0" Foreground="#6880B1" Height="8" VerticalAlignment="Center"/>
+                </DockPanel>
+                <DockPanel Margin="0,2,0,2">
+                  <TextBlock Text="후보" Width="55" Style="{StaticResource Label}"/>
+                  <TextBlock x:Name="CandidatePct" DockPanel.Dock="Right" Width="99" TextAlignment="Right" FontWeight="SemiBold"/>
+                  <ProgressBar x:Name="CandidateRate" AutomationProperties.Name="후보 NULL 비율" Minimum="0" Maximum="100"
+                               Background="#DCE4F4" BorderThickness="0" Foreground="#C53450" Height="8" VerticalAlignment="Center"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBox x:Name="Details" TextBlock.LineStackingStrategy="MaxHeight" TextBlock.LineHeight="21" Text="목록에서 검사 항목이나 확인한 파일을 선택하세요."
+                     Foreground="{StaticResource Ink}" Margin="20,12,12,10"
                      AutomationProperties.Name="선택한 항목의 근거" TextWrapping="Wrap" AcceptsReturn="True"
                      IsReadOnly="True" VerticalScrollBarVisibility="Auto" BorderThickness="0" Padding="0,0,4,0"/>
           </DockPanel>
         </Border>
       </Grid>
-      <Border Grid.Row="4" Padding="18,10,12,6" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+      <Border x:Name="ExportBand" Visibility="Collapsed" Grid.Row="4" Padding="24,14,18,10" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
         <DockPanel>
-          <Button x:Name="ExportButton" DockPanel.Dock="Right" Click="OnExport" Style="{StaticResource Action}"
+          <Button x:Name="ExportButton" Tag="&#xE896;" DockPanel.Dock="Right" Click="OnExport" Style="{StaticResource Action}"
                   Content="모델 입력 JSONL 저장" IsEnabled="False"/>
           <StackPanel Margin="0,0,14,4">
             <WrapPanel>

@@ -86,6 +86,48 @@ capped["counts"]!["PII_UNMASKED"] = 201;
 capped["omitted_events"] = 1;
 Check(InspectionReportV2.Parse(capped.ToJsonString(), live: false).OmittedEvents == 1,
     "matching omitted count is accepted");
+Check(!JsonNode.Parse(liveBlock.ToArchiveJson())!.AsObject().ContainsKey("pii_counts"),
+    "A legacy report never fabricates a breakdown.");
+var detailed = Copy(capped);
+detailed["pii_counts"] = JsonNode.Parse("""{"PII_UNMASKED":{"EMAIL":200,"KR_MOBILE":1}}""");
+var typed = InspectionReportV2.Parse(detailed.ToJsonString(), live: true);
+var typedArchive = JsonNode.Parse(typed.ToArchiveJson())!;
+Check(JsonNode.DeepEquals(typedArchive["pii_counts"], detailed["pii_counts"]),
+    "Kind counts survive archiving even when every coordinate for one kind was omitted.");
+Check(!InspectionReportV2.Parse(typedArchive.ToJsonString(), false).CanExport(0, ContractHash),
+    "A breakdown cannot enable archive export.");
+var empty = Copy(pass);
+empty["pii_counts"] = new JsonObject();
+var emptyArchive = JsonNode.Parse(InspectionReportV2.Parse(empty.ToJsonString(), true).ToArchiveJson())!;
+Check(emptyArchive["pii_counts"] is JsonObject { Count: 0 } && emptyArchive["manifest_sha256"] is null &&
+      emptyArchive["contract_sha256"] is null, "Explicit empty counts and redacted hashes survive archiving.");
+foreach (string malformed in new[]
+{
+    "null", "[]", "{}", """{"PII_UNMASKED":null}""", """{"PII_UNMASKED":{}}""",
+    """{"PII_UNMASKED":{"EMAIL":199,"KR_MOBILE":2}}""",
+    """{"PII_UNMASKED":{"EMAIL":201,"PAN":1}}""",
+    """{"PII_UNMASKED":{"EMAIL":200,"EXTRA":1}}""",
+    """{"PII_UNMASKED":{"EMAIL":201},"PII_MASK_INVALID":{"PAN":1}}""",
+    """{"PII_UNMASKED":{"EMAIL":201},"OTHER":{"PAN":1}}""",
+    """{"PII_UNMASKED":{"EMAIL":201,"PAN":0}}""",
+    """{"PII_UNMASKED":{"EMAIL":202,"PAN":-1}}""",
+    """{"PII_UNMASKED":{"EMAIL":200,"PAN":true}}""",
+    """{"PII_UNMASKED":{"EMAIL":200,"PAN":1.0}}""",
+    """{"PII_UNMASKED":{"EMAIL":1000000001}}""",
+    """{"PII_UNMASKED":{"EMAIL":200,"EMAIL":1}}""",
+    """{"PII_UNMASKED":{"EMAIL":201},"PII_UNMASKED":{"EMAIL":201}}""",
+    """{"PII_UNMASKED":{"EMAIL":201},"PII_SUSPECTED":{"EMAIL":1}}"""
+})
+    Reject(capped.ToJsonString().Insert(1, $"\"pii_counts\":{malformed},"));
+Reject(detailed.ToJsonString().Insert(1, "\"pii_counts\":{},"));
+var suspect = Copy(detailed);
+suspect["counts"]!["PII_SUSPECTED"] = 1;
+suspect["omitted_events"] = 2;
+suspect["pii_counts"]!["PII_SUSPECTED"] = new JsonObject { ["EMAIL"] = 1 };
+Reject(suspect.ToJsonString(), live: true);
+suspect["pii_counts"]!["PII_SUSPECTED"] = new JsonObject { ["KR_ACCOUNT"] = 1 };
+Check(InspectionReportV2.Parse(suspect.ToJsonString(), false).OmittedEvents == 2,
+    "A valid account warning may have no retained location.");
 capped["events"]!.AsArray().Add(block["events"]![0]!.DeepClone());
 capped["omitted_events"] = 0;
 Reject(capped.ToJsonString());

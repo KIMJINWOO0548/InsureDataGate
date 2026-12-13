@@ -8,9 +8,58 @@ internal sealed record ReviewItem(string Code, string Location, string Message, 
 {
     [JsonIgnore] public string Gate { get; init; } = "";
     [JsonIgnore] public string? PiiKind { get; init; }
+    [JsonIgnore] public bool IsAggregate { get; init; }
     [JsonIgnore] public int Occurrences { get; init; } = 1;
     [JsonIgnore] public int RuleTotal { get; init; } = 1;
     [JsonIgnore] public int RuleDetails { get; init; } = 1;
+    [JsonIgnore] public InspectionReportV2.NullMetrics? Rates { get; init; }
+    [JsonIgnore] public string RuleName => Code switch
+    {
+        "CHECK_NOT_RUN" => "완료하지 못한 검사",
+        "CONTRACT_COLUMNS_INVALID" => "열 선언 오류",
+        "CONTRACT_COLUMN_ADDED" => "선택 열 추가",
+        "CONTRACT_COLUMN_CHANGED" => "열 정의 변경",
+        "CONTRACT_COLUMN_REMOVED" => "기준 열 삭제",
+        "CONTRACT_DATASET_MISMATCH" => "계약 대상 불일치",
+        "CONTRACT_INVALID" => "기준 계약 형식 오류",
+        "CONTRACT_LOW_SAMPLE" => "비율 비교 표본 부족",
+        "CONTRACT_NULL_CAP" => "NULL 허용 상한 초과",
+        "CONTRACT_NULL_REQUIRED" => "필수 값 누락",
+        "CONTRACT_NULL_SPIKE" => "NULL 비율 급증",
+        "CONTRACT_PIN_INVALID" => "계약 해시 형식 오류",
+        "CONTRACT_PIN_MISMATCH" => "계약 해시 불일치",
+        "CONTRACT_READ" => "계약 파일 읽기 실패",
+        "CONTRACT_REQUIRED" => "기준 계약 필요",
+        "CONTRACT_REQUIRED_ADDED" => "필수 열 추가",
+        "CONTRACT_ROLE_CONFLICT" => "계약 파일 중복 사용",
+        "CONTRACT_ROW_SHAPE" => "행의 열 구성 불일치",
+        "CONTRACT_VALUE_TYPE" => "열의 값 형식 불일치",
+        "DUPLICATE_CASE" => "사례 ID 중복",
+        "DUPLICATE_GOLD" => "정답 ID 중복",
+        "DUPLICATE_ROLE" => "파일 역할 중복",
+        "DUPLICATE_SOURCE" => "출처 ID 중복",
+        "EMPTY_SPLIT" => "빈 데이터 분할",
+        "FILE_READ" => "파일 읽기 실패",
+        "GOLD_APPROVAL" => "정답 검토 확인 필요",
+        "GROUP_LEAKAGE" => "그룹이 여러 분할에 포함됨",
+        "HASH_MISMATCH" => "파일 해시 불일치",
+        "INPUT_LEAKAGE" => "분할 간 동일 입력",
+        "INVALID_JSON" => "매니페스트 구문 오류",
+        "INVALID_JSONL" => "레코드 구문 오류",
+        "INVALID_UTF8" => "출처 문자 인코딩 오류",
+        "MISSING_GOLD" => "연결된 정답 없음",
+        "PII_MASK_INVALID" => "잘못된 마스킹 형식",
+        "PII_SUSPECTED" => "식별번호로 의심되는 패턴",
+        "PII_UNMASKED" => "마스킹되지 않은 개인정보",
+        "RECORD_COUNT" => "레코드 수 오류",
+        "SCHEMA" => "입력 형식 오류",
+        "SELF_REVIEW" => "작성자와 검토자 동일",
+        "SOURCE_APPROVAL" => "출처 사용 선언 확인 필요",
+        "SOURCE_REFERENCE" => "출처 참조 오류",
+        "UNMATCHED_GOLD" => "사례 없는 정답",
+        "UNSAFE_PATH" => "허용되지 않는 파일 경로",
+        _ => "검사 항목"
+    };
     public bool RequiresReview => Code is "SOURCE_APPROVAL" or "GOLD_APPROVAL" or "SELF_REVIEW";
     public string Kind => Severity switch
     {
@@ -25,26 +74,20 @@ internal sealed record ReviewItem(string Code, string Location, string Message, 
         "CONTRACT" => "데이터 계약",
         _ => "미완료 검사"
     };
-    public string Title => PiiKind switch
-    {
-        "KR_MOBILE" => "휴대전화번호",
-        "KR_RRN" => "주민등록번호",
-        "KR_ACCOUNT" => "계좌번호",
-        "EMAIL" => "이메일",
-        "PAN" => "카드번호",
-        _ => GateLabel
-    };
+    public string Title => PiiKind is null ? GateLabel : PiiTally.KindName(PiiKind);
 
     public bool Matches(string query, string gate, string severity)
     {
         if (gate.Length > 0 && gate != Gate || severity.Length > 0 && severity != Severity) return false;
-        return query.Length == 0 || Contains(Code) || Contains(Location) || Contains(Kind) ||
+        if (PiiKind is not null && query.Equals($"{Code} {PiiKind}", StringComparison.OrdinalIgnoreCase))
+            return !IsAggregate;
+        return query.Length == 0 || Contains(Code) || Contains(RuleName) || Contains(Location) || Contains(Kind) ||
             Contains(Gate) || Contains(GateLabel) || Contains(Title) || Contains(PiiKind) || Contains(Severity);
 
         bool Contains(string? text) => text?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
     }
 
-    public static ReviewItem[] FromReport(InspectionReportV2 report)
+    public static ReviewItem[] FromReport(InspectionReportV2 report, PiiTally[] tallies)
     {
         var rows = new List<ReviewItem>();
         var details = report.Events.ToLookup(item => item.Code);
@@ -59,17 +102,26 @@ internal sealed record ReviewItem(string Code, string Location, string Message, 
                     item.Kind is null ? "" : item.Summary;
                 rows.Add(new ReviewItem(code, item.Location, evidence, item.Severity)
                 {
-                    Gate = item.Gate, PiiKind = item.Kind, RuleTotal = count, RuleDetails = retained
+                    Gate = item.Gate, PiiKind = item.Kind, RuleTotal = count, RuleDetails = retained,
+                    Rates = item.Metrics
                 });
             }
-            if (count > retained)
+            if (count <= retained) continue;
+            if (report.PiiCounts?.ContainsKey(code) == true)
             {
-                // CHECK_NOT_RUN spans gates. The omitted part has no reliable gate or PII kind.
-                rows.Add(new ReviewItem(code, $"위치 생략 · {count - retained:N0}건",
+                foreach (var tally in tallies.Where(row => row.Code == code && row.Omitted > 0))
+                    AddOmitted(tally.Omitted, tally.PiiKind);
+            }
+            else AddOmitted(count - retained, null);
+
+            void AddOmitted(int omitted, string? kind)
+            {
+                rows.Add(new ReviewItem(code, $"위치 생략 · {omitted:N0}건",
                     "상세 위치는 보고서당 200건까지 기록됩니다. 표시된 원인을 먼저 수정한 뒤 다시 검사하세요.",
                     InspectionReportV2.Severity(code))
                 {
-                    Gate = InspectionReportV2.GateOf(code), Occurrences = count - retained,
+                    Gate = InspectionReportV2.GateOf(code), Occurrences = omitted,
+                    PiiKind = kind, IsAggregate = true,
                     RuleTotal = count, RuleDetails = retained
                 });
             }
@@ -83,12 +135,13 @@ internal sealed record ReviewItem(string Code, string Location, string Message, 
     }
 
     public string Evidence() =>
-        $"{Title}  ·  {Kind}\n{Code}\n\n{Guidance()}\n\n" +
-        (Location == "gold" ? "정답 파일 전체 · 행 정보 없음\n" : $"입력 위치  {Location}\n") +
+        $"{Title}  ·  {Kind}  ·  {Code}\n\n{Guidance(Code)}\n\n" +
+        (Location == "gold" ? "정답 파일 전체 · 행 정보 없음\n" : IsAggregate ? $"{Location}\n" : $"입력 위치  {Location}\n") +
         (Message.Length > 0 ? $"{Message}\n" : "") +
-        $"\n같은 규칙  {RuleTotal:N0}건  ·  위치 {RuleDetails:N0}건  ·  생략 {RuleTotal - RuleDetails:N0}건";
+        (RuleTotal == 1 && RuleDetails == 1 ? "" :
+            $"\n같은 규칙  {RuleTotal:N0}건  ·  위치 {RuleDetails:N0}건  ·  생략 {RuleTotal - RuleDetails:N0}건");
 
-    private string Guidance() => Code switch
+    internal static string Guidance(string code) => code switch
     {
         "PII_UNMASKED" => "마스킹되지 않은 개인정보 패턴을 발견했습니다. 합성 입력에서 해당 값을 제거하거나 승인한 마스크로 전체를 대체하세요.",
         "PII_MASK_INVALID" => "마스킹 형식이 계약과 다릅니다. 해당 열의 마스크 규칙과 남아 있는 원문을 확인하세요.",

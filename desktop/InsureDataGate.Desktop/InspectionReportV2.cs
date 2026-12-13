@@ -66,6 +66,7 @@ internal sealed class InspectionReportV2
     public IReadOnlyDictionary<string, GateCheck> Checks { get; }
     public IReadOnlyList<Finding> Events { get; }
     public IReadOnlyDictionary<string, int> Counts { get; }
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>? PiiCounts { get; private init; }
     public int OmittedEvents { get; }
     public string? ManifestSha256 { get; }
     public string? ContractSha256 { get; }
@@ -89,8 +90,10 @@ internal sealed class InspectionReportV2
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 12 });
         try
         {
-            var root = Object(document.RootElement, "schema_version", "status", "checks", "events", "counts",
-                "omitted_events", "manifest_sha256", "contract_sha256", "policy_version");
+            string[] keys = ["schema_version", "status", "checks", "events", "counts",
+                "omitted_events", "manifest_sha256", "contract_sha256", "policy_version"];
+            bool hasKinds = document.RootElement.TryGetProperty("pii_counts", out var breakdown);
+            var root = Object(document.RootElement, hasKinds ? [.. keys, "pii_counts"] : keys);
             if (String(root["schema_version"]) != SchemaVersion || String(root["policy_version"]) != PolicyVersion)
                 throw Invalid();
             string status = String(root["status"]);
@@ -110,7 +113,10 @@ internal sealed class InspectionReportV2
                 throw Invalid();
             var events = root["events"].EnumerateArray().Select(ReadFinding).ToArray();
             ValidateCounts(checks, counts, events, omitted);
-            return new InspectionReportV2(status, checks, events, counts, omitted, manifest, contract, live);
+            return new InspectionReportV2(status, checks, events, counts, omitted, manifest, contract, live)
+            {
+                PiiCounts = hasKinds ? ReadPiiCounts(breakdown, counts, events) : null
+            };
         }
         catch (InvalidOperationException)
         {
@@ -122,11 +128,16 @@ internal sealed class InspectionReportV2
         live && exitCode == 0 && Status == "PASS" && ManifestSha256 is not null &&
         ContractSha256 is not null && ContractSha256 == expectedContractSha256;
 
-    public string ToArchiveJson() => JsonSerializer.Serialize(new
+    public string ToArchiveJson()
     {
-        SchemaVersion, Status, Checks, Events, Counts, OmittedEvents,
-        ManifestSha256 = (string?)null, ContractSha256 = (string?)null, PolicyVersion,
-    }, ArchiveOptions);
+        var archive = JsonSerializer.SerializeToNode(new
+        {
+            SchemaVersion, Status, Checks, Events, Counts, OmittedEvents,
+            ManifestSha256 = (string?)null, ContractSha256 = (string?)null, PolicyVersion,
+        }, ArchiveOptions)!;
+        if (PiiCounts is not null) archive["pii_counts"] = JsonSerializer.SerializeToNode(PiiCounts);
+        return archive.ToJsonString(ArchiveOptions);
+    }
 
     public static bool IsHash(string value) => value.Length == 64 &&
         value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
@@ -161,6 +172,29 @@ internal sealed class InspectionReportV2
                 throw Invalid();
         }
         return counts;
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> ReadPiiCounts(
+        JsonElement value, SortedDictionary<string, int> counts, Finding[] events)
+    {
+        string[] required = counts.Keys.Where(code => code.StartsWith("PII_", StringComparison.Ordinal)).ToArray();
+        var fields = Object(value, required);
+        var result = new SortedDictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var code in required)
+        {
+            var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var entry in fields[code].EnumerateObject())
+            {
+                if (!Kinds.Contains(entry.Name) || code == "PII_SUSPECTED" && entry.Name != "KR_ACCOUNT" ||
+                    !kinds.TryAdd(entry.Name, Integer(entry.Value, 1, CountLimit)))
+                    throw Invalid();
+            }
+            if (kinds.Values.Sum(count => (long)count) != counts[code]) throw Invalid();
+            foreach (var retained in events.Where(item => item.Code == code).GroupBy(item => item.Kind!))
+                if (retained.Count() > kinds.GetValueOrDefault(retained.Key)) throw Invalid();
+            result.Add(code, kinds);
+        }
+        return result;
     }
 
     private static void ValidateCounts(Dictionary<string, GateCheck> checks, SortedDictionary<string, int> counts,

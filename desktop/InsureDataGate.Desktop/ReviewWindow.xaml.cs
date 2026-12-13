@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace InsureDataGate.Desktop;
@@ -40,7 +41,17 @@ public partial class ReviewWindow : Window
     public ReviewWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) => OpenManifestButton.Focus();
+        Loaded += (_, _) => ContractButton.Focus();
+    }
+
+    private void OnNewInspection(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || !CanDiscard()) return;
+        ClearResult();
+        Title = Caption;
+        Status.Text = "JSON 파일을 이 창에 놓거나 Ctrl+O로 여세요.";
+        SetBusy(false);
+        ContractButton.Focus();
     }
 
     private async void OnOpenManifest(object sender, RoutedEventArgs e) => await PickManifest();
@@ -78,6 +89,16 @@ public partial class ReviewWindow : Window
 
     private void OnContractHashChanged(object sender, TextChangedEventArgs e)
     {
+        if (PinHint is not null)
+        {
+            string pin = ContractShaInput.Text;
+            bool valid = InspectionReportV2.IsHash(pin);
+            bool malformed = pin.Length > 64 ||
+                pin.Any(ch => ch is not (>= '0' and <= '9' or >= 'a' and <= 'f'));
+            PinHint.Text = valid ? "형식 확인됨" :
+                malformed ? "소문자 16진수 64자 필요" : $"{pin.Length} / 64";
+            PinHint.Foreground = (Brush)FindResource(valid ? "Teal" : malformed ? "Blocked" : "Muted");
+        }
         if (IsLoaded) ContractChanged();
     }
 
@@ -144,6 +165,18 @@ public partial class ReviewWindow : Window
             ChangesTab.IsSelected = true;
             RuleChanges.Focus();
         }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.I && PiiTab.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            PiiTab.IsSelected = true;
+            PiiKinds.Focus();
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Enter &&
+            (PiiKinds.IsKeyboardFocusWithin || RuleChanges.IsKeyboardFocusWithin))
+        {
+            e.Handled = true;
+            OpenEvidence();
+        }
     }
 
     private void OnZoom(object sender, SelectionChangedEventArgs e)
@@ -159,7 +192,14 @@ public partial class ReviewWindow : Window
     {
         double scale = FontSize / 14;
         bool stacked = Workspace.ActualWidth < 890 * scale;
-        Workspace.MinHeight = (stacked ? 1050 : 590) * scale;
+        bool setup = Welcome.Visibility == Visibility.Visible;
+        Workspace.MinHeight = (setup ? (stacked ? 660 : 640) : (stacked ? 1050 : 650)) * scale;
+        Intro.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+        CompactPrivacy.Visibility = stacked ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(StartPanel, stacked ? 0 : 1);
+        Grid.SetColumnSpan(StartPanel, stacked ? 2 : 1);
+        StartPanel.Padding = stacked ? new Thickness(22, 24, 22, 24) : new Thickness(42, 32, 42, 32);
+        StartPanel.CornerRadius = stacked ? new CornerRadius(18) : new CornerRadius(0, 20, 20, 0);
         DockPanel.SetDock(Brand, stacked ? Dock.Top : Dock.Left);
         Toolbar.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         Grid.SetColumnSpan(VerdictPanel, stacked ? 2 : 1);
@@ -171,7 +211,7 @@ public partial class ReviewWindow : Window
         GatePanel.Padding = stacked ? new Thickness(0, 6, 0, 0) : new Thickness(8, 0, 0, 0);
         Grid.SetColumnSpan(ResultsTabs, stacked ? 3 : 1);
         Splitter.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
-        EvidenceSpace.Height = new GridLength(stacked ? 290 * scale : 0);
+        EvidenceSpace.Height = new GridLength(stacked ? 350 * scale : 0);
         Grid.SetColumn(EvidencePanel, stacked ? 0 : 2);
         Grid.SetColumnSpan(EvidencePanel, stacked ? 3 : 1);
         Grid.SetRow(EvidencePanel, stacked ? 1 : 0);
@@ -290,6 +330,7 @@ public partial class ReviewWindow : Window
     private static string[] CheckerArguments(string manifest, ContractInput contract, params string[] command)
     {
         var arguments = new List<string>(command);
+        if (contract.Requested && command is ["check", ..]) arguments.Add("--pii-breakdown");
         if (contract.Path is not null) arguments.AddRange(["--contract", contract.Path]);
         if (contract.ExpectedSha256 is not null) arguments.AddRange(["--contract-sha256", contract.ExpectedSha256]);
         return [..arguments, "--", manifest];
@@ -478,6 +519,10 @@ public partial class ReviewWindow : Window
         findings = null;
         findingTotal = 0;
         FilesTab.Visibility = Visibility.Visible;
+        if (PiiTab.IsSelected) IssuesTab.IsSelected = true;
+        PiiTab.Visibility = Visibility.Collapsed;
+        PiiKinds.ItemsSource = null;
+        PiiOverview.Text = "";
         Files.ItemsSource = Issues.ItemsSource = null;
         FindingSearch.Text = "";
         GateFilter.SelectedIndex = SeverityFilter.SelectedIndex = 0;
@@ -491,6 +536,10 @@ public partial class ReviewWindow : Window
         IntegrityState.Text = PiiState.Text = ContractState.Text = "대기";
         Welcome.Visibility = Visibility.Visible;
         ReviewArea.Visibility = Visibility.Collapsed;
+        VerdictBand.Visibility = ExportBand.Visibility = NewInspectionButton.Visibility = Visibility.Collapsed;
+        RecheckButton.Visibility = SaveButton.Visibility = Visibility.Collapsed;
+        ArrangeWorkspace();
+        Surface.ScrollToTop();
         Details.Text = EmptyDetails;
     }
 
@@ -543,6 +592,22 @@ public partial class ReviewWindow : Window
         liveManifest = manifest;
         Welcome.Visibility = Visibility.Collapsed;
         ReviewArea.Visibility = Visibility.Visible;
+        VerdictBand.Visibility = ExportBand.Visibility = NewInspectionButton.Visibility = Visibility.Visible;
+        RecheckButton.Visibility = SaveButton.Visibility =
+            manifest is null ? Visibility.Collapsed : Visibility.Visible;
+        if (manifest is null)
+            ShowPriorVerdict("보관된 결과", "\uE81C");
+        else
+        {
+            bool passed = verdict == "PASS";
+            VerdictTitle.Text = passed ? "검사 통과" : "출고 보류";
+            VerdictIcon.Text = passed ? "\uE73E" : "\uEA39";
+            VerdictIcon.Foreground = (Brush)FindResource(passed ? "Teal" : "Blocked");
+            VerdictChip.Background = new SolidColorBrush(passed ?
+                Color.FromRgb(221, 248, 239) : Color.FromRgb(255, 232, 236));
+        }
+        ArrangeWorkspace();
+        Surface.ScrollToTop();
         SetBusy(IsBusy);
     }
 
@@ -585,19 +650,35 @@ public partial class ReviewWindow : Window
         captionIdentity = "v2 검사";
         Title = $"InsureDataGate — {(isSaved ? "보관된 " : "")}{verdict} · {captionIdentity}";
         int total = report.Events.Count + report.OmittedEvents;
-        Status.Text = $"{verdict} · 검사 항목 {total:N0}개 · {(isSaved ? "보관된 결과" : "미저장")}";
+        int Occurrences(string severity) => report.Counts
+            .Where(pair => InspectionReportV2.Severity(pair.Key) == severity).Sum(pair => pair.Value);
+        Status.Text = $"차단 {Occurrences("FAIL"):N0}건   ·   주의 {Occurrences("WARN"):N0}건   ·   정보 {Occurrences("INFO"):N0}건   ·   {(isSaved ? "읽기 전용" : "미저장")}";
         IntegrityState.Text = Gate("integrity");
         PiiState.Text = Gate("pii");
         ContractState.Text = Gate("contract");
-        Summary.Text = $"v2 · 위치 {report.Events.Count:N0}건 · 위치 생략 {report.OmittedEvents:N0}건";
-        snapshot = $"무결성 {IntegrityState.Text} · PII {PiiState.Text} · 데이터 계약 {ContractState.Text}\n{Summary.Text}";
+        Summary.Text = $"전체 {total:N0}건 · 위치 {report.Events.Count:N0}건 표시 · 위치 생략 {report.OmittedEvents:N0}건";
+        var tallies = PiiTally.FromReport(report);
+        if (tallies.Length > 0)
+        {
+            int observations = tallies.Sum(row => row.Count);
+            int omitted = tallies.Sum(row => row.Omitted);
+            string coverage = report.Checks["pii"].CoverageComplete ? "" : "검사 미완료 · ";
+            PiiOverview.Text = $"{coverage}개인정보 패턴 {observations:N0}건   ·   위치 생략 {omitted:N0}건";
+            PiiKinds.ItemsSource = tallies;
+            PiiKinds.SelectedIndex = 0;
+            PiiTab.Visibility = Visibility.Visible;
+            Summary.Text += $" · 개인정보 패턴 {observations:N0}건";
+        }
+        else if (report.PiiCounts is null)
+            Summary.Text += " · 유형 집계 없음";
+        snapshot = null;
         ValidationState.Text = isSaved ? $"보관된 {verdict}" : verdict;
         HumanState.Text = "별도 확인";
         ExportState.Text = isSaved ? "매니페스트 필요" : liveExport is null ? "차단" : "재검사 후 가능";
         ResultsTabs.SelectedIndex = 0;
         FilesTab.Visibility = Visibility.Collapsed;
         ReviewFilters.Visibility = Visibility.Visible;
-        ShowFindings(ReviewItem.FromReport(report));
+        ShowFindings(ReviewItem.FromReport(report, tallies));
         if (Issues.Items.Count > 0) Issues.SelectedIndex = 0;
         UpdateDetails();
 
@@ -662,25 +743,49 @@ public partial class ReviewWindow : Window
         ChangeSummary.Text = ChangeGates.Text = "";
     }
 
-    private void OnOpenCurrentRule(object sender, RoutedEventArgs e)
+    private void OnOpenCurrentRule(object sender, RoutedEventArgs e) => OpenEvidence();
+
+    private string? EvidenceQuery()
     {
-        if (!ChangesTab.IsSelected || RuleChanges.SelectedItem is not RuleChange { After: > 0 } current) return;
+        if (PiiTab.IsSelected && PiiKinds.SelectedItem is PiiTally { Retained: > 0 } kind)
+            return $"{kind.Code} {kind.PiiKind}";
+        if (!ChangesTab.IsSelected || RuleChanges.SelectedItem is not RuleChange { After: > 0 } current) return null;
+        if (current.PiiKind is null) return current.Code;
+        return PiiKinds.Items.Cast<PiiTally>().Any(row => row.Code == current.Code &&
+            row.PiiKind == current.PiiKind && row.Retained > 0) ? $"{current.Code} {current.PiiKind}" : null;
+    }
+
+    private void OpenEvidence()
+    {
+        if (EvidenceQuery() is not { } query) return;
         IssuesTab.IsSelected = true;
         GateFilter.SelectedIndex = SeverityFilter.SelectedIndex = 0;
-        FindingSearch.Text = current.Code;
+        FindingSearch.Text = query;
+        if (Issues.Items.Count > 0) Issues.SelectedIndex = 0;
         Issues.Focus();
     }
 
     private void UpdateDetails()
     {
         if (Details is null) return;
+        var selected = v2Report && IssuesTab.IsSelected ? Issues?.SelectedItem as ReviewItem : null;
+        UpdateChart(selected?.Rates);
         bool comparing = ChangesTab.IsSelected;
-        EvidenceHeading.Text = comparing ? "직전 검사와 비교" : "검사 근거와 조치";
-        OpenCurrentRule.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
-        OpenCurrentRule.IsEnabled = comparing && RuleChanges.SelectedItem is RuleChange { After: > 0 };
+        bool byKind = PiiTab.IsSelected;
+        EvidenceHeading.Text = comparing ? "직전 검사와 비교" : byKind ? "유형별 근거와 조치" : "검사 근거와 조치";
+        if (selected is not null) EvidenceHeading.Text = selected.RuleName;
+        OpenCurrentRule.Visibility = comparing || byKind ? Visibility.Visible : Visibility.Collapsed;
+        OpenCurrentRule.IsEnabled = EvidenceQuery() is not null;
+        OpenCurrentRule.Content = byKind ? "기록된 위치 보기" : "현재 검사 항목에서 보기";
+        if (byKind)
+        {
+            Details.Text = PiiKinds.SelectedItem is PiiTally tally ? tally.Evidence() : EmptyDetails;
+            Details.ScrollToHome();
+            return;
+        }
         if (comparing)
         {
-            const string scope = "같은 매니페스트와 계약으로 실행한 직전 검사와 비교합니다. 위치가 생략된 건도 포함합니다. 개별 행의 변경 여부는 추적하지 않습니다.";
+            const string scope = "같은 매니페스트와 계약의 전체 건수를 비교합니다. 개별 행의 변경 여부는 추적하지 않습니다.";
             string reason = RuleChanges.SelectedItem is RuleChange change ? change.Evidence() : "비교할 규칙이 없습니다.";
             Details.Text = $"{reason}\n\n{scope}\n\n이 비교는 보고서에 저장되지 않습니다.";
             Details.ScrollToHome();
@@ -697,6 +802,25 @@ public partial class ReviewWindow : Window
 
     private bool IsBusy => inspection is not null || exporting;
 
+    private void UpdateChart(InspectionReportV2.NullMetrics? rates)
+    {
+        RateChart.Visibility = rates is null ? Visibility.Collapsed : Visibility.Visible;
+        if (rates is null)
+        {
+            BaselineRate.Value = CandidateRate.Value = 0;
+            BaselinePct.Text = CandidatePct.Text = RateDelta.Text = "";
+            return;
+        }
+        double before = 100d * rates.BaselineNulls / rates.BaselineRows;
+        double after = 100d * rates.CandidateNulls / rates.CandidateRows;
+        BaselineRate.Value = before;
+        CandidateRate.Value = after;
+        BaselinePct.Text = $"{before:F2}%";
+        CandidatePct.Text = $"{after:F2}%";
+        double delta = after - before;
+        RateDelta.Text = delta < 0.005 ? "+0.01%p 미만" : $"+{delta:F2}%p";
+    }
+
     private static string CaptionPart(string? value, int limit)
     {
         if (string.IsNullOrWhiteSpace(value)) return "확인 불가";
@@ -706,14 +830,23 @@ public partial class ReviewWindow : Window
 
     private void SetBusy(bool busy)
     {
-        OpenManifestButton.IsEnabled = OpenReportButton.IsEnabled = !busy;
+        NewInspectionButton.IsEnabled = OpenManifestButton.IsEnabled = OpenReportButton.IsEnabled = !busy;
         ContractButton.IsEnabled = ContractShaInput.IsEnabled = !busy;
         ClearContractButton.IsEnabled = !busy && SelectedContract().Requested;
+        ClearContractButton.Visibility = SelectedContract().Requested ? Visibility.Visible : Visibility.Collapsed;
         RecheckButton.IsEnabled = !busy && liveManifest is not null;
         SaveButton.IsEnabled = !busy && reportJson is not null && liveManifest is not null;
         ExportButton.IsEnabled = !busy && liveExport is not null;
         CancelButton.IsEnabled = inspection is not null;
         CancelButton.Visibility = inspection is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowPriorVerdict(string heading, string glyph)
+    {
+        VerdictTitle.Text = heading;
+        VerdictIcon.Text = glyph;
+        VerdictIcon.Foreground = (Brush)FindResource("Muted");
+        VerdictChip.Background = (Brush)FindResource("Line");
     }
 
     private void InvalidateExport()
@@ -722,6 +855,7 @@ public partial class ReviewWindow : Window
         liveExport = null;
         ExportButton.IsEnabled = false;
         ValidationState.Text = $"이전 {verdict}";
+        ShowPriorVerdict("재검사 필요", "\uE72C");
         ExportState.Text = "재검사 필요";
         Title = $"InsureDataGate — 재검사 필요 · {captionIdentity}";
     }

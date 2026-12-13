@@ -18,12 +18,44 @@ internal static partial class Program
         var window = new ReviewWindow();
         var folder = args is ["--render", var directory, ..] ? directory : null;
         Layout(window, 1120, 700, folder, "ready");
+        var verdict = Control<Border>(window, "VerdictBand");
+        var launch = Control<Button>(window, "OpenManifestButton");
+        var startOver = Control<Button>(window, "NewInspectionButton");
+        var art = Control<Image>(window, "VerificationArtwork");
+        Check(verdict.Visibility == Visibility.Collapsed &&
+              Control<Border>(window, "ExportBand").Visibility == Visibility.Collapsed,
+              "The welcome page must not show empty verdicts or inactive export tools.");
+        Check(art.Source is BitmapSource { PixelWidth: > 300 } && art.ActualHeight > 135 &&
+              launch.ActualWidth > 260 && launch.ActualHeight >= 44,
+              "Desktop welcome needs its packaged artwork and a full-width primary action.");
+        var hash = Control<TextBox>(window, "ContractShaInput");
+        hash.Text = new string('x', 64);
+        Check(Control<TextBlock>(window, "PinHint").Text.Contains("16진수"),
+              "A malformed pin must be explained before inspection.");
+        hash.Text = new string('a', 64);
+        Check(Control<TextBlock>(window, "PinHint").Text.Contains("형식"),
+              "Only format is checked while typing.");
+        hash.Clear();
+        Layout(window, 630, 365, folder, "ready-narrow");
+        Check(Control<TextBlock>(window, "CompactPrivacy").Visibility == Visibility.Visible,
+              "Small screens must retain the synthetic-only warning.");
+        Check(Control<ScrollViewer>(window, "Surface").ScrollableWidth == 0 &&
+              launch.ActualWidth > 260, "Setup must reflow without horizontal scrolling.");
         var report = Block();
         var details = Control<TextBox>(window, "Details");
         var issues = Control<DataGrid>(window, "Issues");
         var search = Control<TextBox>(window, "FindingSearch");
         Present(window, report);
         Layout(window, 1120, 700, folder, "blocked");
+        Check(verdict.Visibility == Visibility.Visible &&
+              Control<Border>(window, "ExportBand").Visibility == Visibility.Visible &&
+              startOver.IsEnabled, "The review page must show its verdict and return action.");
+        startOver.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Control<Grid>(window, "Welcome").Visibility == Visibility.Visible &&
+              !Control<Button>(window, "ExportButton").IsEnabled && issues.Items.Count == 0,
+              "Returning to setup must clear prior findings and export state.");
+        Present(window, report);
+        Layout(window, 1120, 700, null, "restored");
         Check(details.Text.Contains("PII_UNMASKED") && details.Text.Contains("마스킹"),
             "First selected row should explain the actual failure even when all 200 locations are warnings.");
         Check(details.Text.Contains("위치 생략") && !details.Text.Contains("cases["),
@@ -52,6 +84,9 @@ internal static partial class Program
         var viewport = Control<ScrollViewer>(window, "Surface");
         Check(viewport.ScrollableHeight > 0 && viewport.ScrollableWidth == 0,
             "Large text should reflow without sideways scrolling.");
+        var summary = Control<TextBlock>(window, "Summary");
+        Check(summary.ActualHeight > 1.7 * summary.FontSize && summary.TextTrimming == TextTrimming.None,
+            "Show the full coverage summary at 150%, including unavailable PII counts.");
         zoom.SelectedIndex = 0;
         Check(!Control<Button>(window, "SaveButton").IsEnabled, "A saved report must stay read-only.");
         var retry = Control<Button>(window, "RecheckButton");
@@ -78,18 +113,27 @@ internal static partial class Program
         Layout(window, 1120, 700, folder, "pass");
         var export = Control<Button>(window, "ExportButton");
         Check(retry.IsEnabled && export.IsEnabled, "Live v1 PASS stays exportable.");
+        var heading = Control<TextBlock>(window, "VerdictTitle");
+        var icon = Control<TextBlock>(window, "VerdictIcon");
+        var liveIcon = icon.Text;
+        Check(heading.Text == "검사 통과", "Live PASS should be explicit.");
         Call(window, "ContractChanged");
+        Check(heading.Text == "재검사 필요" && icon.Text != liveIcon,
+            "The headline and icon must not indicate a current PASS after invalidation.");
         Check(!export.IsEnabled && retry.IsEnabled && window.Title.Contains("재검사") &&
               Control<TextBlock>(window, "ValidationState").Text.Contains("이전"),
             "Contract change must visibly invalidate a stale PASS.");
         Clear(window);
         Present(window, pass);
+        Check(heading.Text.Contains("보관") && icon.Text != liveIcon,
+            "An archived PASS must be clearly historical in the primary heading.");
         Call(window, "ContractChanged");
         Check(!export.IsEnabled && !retry.IsEnabled && !Control<Button>(window, "SaveButton").IsEnabled &&
               Control<TextBlock>(window, "ValidationState").Text.Contains("보관"),
             "Changing a contract cannot activate or re-label an archive.");
         if (args is [.., "--demo", var demo]) ExerciseGateDemo(window, demo, folder);
         ExerciseRechecks(folder);
+        ExercisePiiKinds(folder);
         Console.WriteLine("Workspace smoke passed.");
     }
 
@@ -117,14 +161,39 @@ internal static partial class Program
             var contract = Call(window, "SelectedContract");
             Call(window, "ShowReport", report, "manifest.json", false, pass ? 0 : 1, contract);
             Layout(window, 1120, 700, folder, name);
+            var chart = Control<Border>(window, "RateChart");
+            Check((chart.Visibility == Visibility.Visible) == (name == "gate-spike"),
+                "Only a selected rule with validated metrics can show the rate chart.");
+            if (name == "gate-spike")
+            {
+                Check(Control<ProgressBar>(window, "BaselineRate").Value == 0 &&
+                      Control<ProgressBar>(window, "CandidateRate").Value == 10 &&
+                      Control<ProgressBar>(window, "CandidateRate").Maximum == 100 &&
+                      Control<TextBlock>(window, "RateDelta").Text.Contains("+10.00"),
+                    "NULL rates need a fixed 0–100 scale and percentage-point difference.");
+                var findings = Control<DataGrid>(window, "Issues");
+                findings.SelectedIndex = 1;
+                Check(chart.Visibility == Visibility.Collapsed, "Never retain a previous rule's metrics.");
+                findings.SelectedIndex = 0;
+            }
             Check(export.IsEnabled == pass && details.Text.Contains(code) &&
                   Control<TextBlock>(window, "IntegrityState").Text == "PASS",
                 "Demo report must prioritize the cause over information or incomplete checks.");
             if (name == "gate-spike")
+            {
                 Check(details.Text.Contains("0 / 30") && details.Text.Contains("3 / 30"),
                     "Display the exact NULL counts.");
+                Check(details.ExtentHeight <= details.ViewportHeight + 1,
+                    "The normal-size NULL comparison must fit with counts and next action visible.");
+                var search = Control<TextBox>(window, "FindingSearch");
+                search.Text = "선택 열 추가";
+                Check(chart.Visibility == Visibility.Collapsed && details.Text.Contains("CONTRACT_COLUMN_ADDED"),
+                    "Korean search must replace the previous chart with evidence for the matching rule.");
+            }
             Clear(window);
             Call(window, "ShowReport", report, "archive.json", true, -1, null);
+            Check(Control<TextBlock>(window, "VerdictTitle").Text.Contains("보관"),
+                "An archived v2 result must be labeled as historical.");
             Check(!export.IsEnabled && !Control<Button>(window, "RecheckButton").IsEnabled &&
                   !Control<Button>(window, "SaveButton").IsEnabled,
                 "No live rights survive an archive transition.");
