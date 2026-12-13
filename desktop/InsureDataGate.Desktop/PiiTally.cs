@@ -37,7 +37,7 @@ internal sealed record PiiTally(string Code, string PiiKind, int Count, int Reta
         string action = Retained > 0 ? "Enter 키로 확인 가능한 위치를 엽니다." :
             "이 유형은 기록된 위치가 없습니다. 보고서에 전체 검사 중 앞선 200건의 위치만 남습니다.";
         return $"{Title}  ·  {Label}\n{Code}   [REDACTED:{PiiKind}]\n\n" +
-            $"관찰 {Count:N0}건  ·  위치 {Retained:N0}건  ·  생략 {Omitted:N0}건\n\n" +
+            $"탐지 {Count:N0}건  ·  위치 {Retained:N0}건  ·  생략 {Omitted:N0}건\n\n" +
             $"{ReviewItem.Guidance(Code)}\n\n{action}";
     }
 }

@@ -312,7 +312,7 @@
                 <TextBlock x:Name="ValidationState" Style="{StaticResource State}" FontSize="13" Text="대기"/>
               </Border>
             </StackPanel>
-            <TextBlock x:Name="Status" Text="JSON 파일을 이 창에 놓거나 Ctrl+O로 여세요." FontWeight="SemiBold"
+            <TextBlock x:Name="Status" Text="매니페스트를 이 창에 놓거나 Ctrl+O로 여세요." FontWeight="SemiBold"
                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,2"/>
             <TextBlock x:Name="Summary" Style="{StaticResource Label}"/>
           </StackPanel>
@@ -375,7 +375,7 @@
             <TextBlock x:Name="CompactPrivacy" Visibility="Collapsed" Text="합성 데이터 전용 · 실제 고객 데이터는 넣지 마세요."
                        Foreground="{StaticResource Teal}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <TextBlock Text="새 검사" Foreground="{StaticResource Ink}" FontWeight="Bold" FontSize="26"/>
-            <TextBlock Text="v2는 기준 계약과 별도로 확인한 해시가 필요합니다." Style="{StaticResource Label}" Margin="0,6,0,24"/>
+            <TextBlock Text="v2 검사에는 기준 계약과 별도로 확인한 SHA-256이 필요합니다." Style="{StaticResource Label}" Margin="0,6,0,24"/>
             <TextBlock Text="기준 계약" Style="{StaticResource Step}"/>
             <DockPanel LastChildFill="True" Margin="0,0,0,12">
               <Button x:Name="ContractButton" Click="OnSelectContract" Tag="&#xE8E5;" Content="계약 파일 선택" MinHeight="38"/>
@@ -390,8 +390,8 @@
             </DockPanel>
             <TextBox x:Name="ContractShaInput" Style="{StaticResource Input}" AutomationProperties.Name="검토한 계약 파일의 기대 SHA-256"
                      TextChanged="OnContractHashChanged" FontFamily="Consolas" FontSize="14" MaxLength="65" MinHeight="41"
-                     Padding="10,8" TextWrapping="Wrap" ToolTip="검토한 기준 계약의 소문자 16진수 64자"/>
-            <TextBlock Text="검토한 계약의 소문자 16진수 64자를 붙여 넣으세요." Style="{StaticResource Label}" Margin="0,7,0,20"/>
+                     Padding="5,5" TextWrapping="Wrap" ToolTip="검토한 기준 계약의 소문자 16진수 64자"/>
+            <TextBlock x:Name="PinHelp" Text="소문자 16진수 64자를 입력하세요. 검사할 때 계약 파일과 대조합니다." Style="{StaticResource Label}" Margin="0,7,0,20"/>
             <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,18,0,0">
               <StackPanel>
                 <TextBlock Text="검사할 데이터셋" Style="{StaticResource Step}"/>
@@ -399,7 +399,7 @@
                         ToolTip="Ctrl+O" MinHeight="48" FontSize="16" Content="매니페스트 열기" Margin="0"/>
                 <TextBlock x:Name="StartMessage" Text="{Binding Text, ElementName=Status}" Style="{StaticResource Label}"
                            Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock Text="v1 데이터셋은 기준 계약 없이 바로 열 수 있습니다." Style="{StaticResource Label}" Margin="0,6,0,0"/>
+                <TextBlock x:Name="LegacyHelp" Text="v1은 계약 없이 엽니다. 선택한 계약이 있으면 먼저 해제하세요." Style="{StaticResource Label}" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -436,7 +436,7 @@
                 </ComboBox>
                 <ComboBox x:Name="SeverityFilter" SelectedValuePath="Tag" SelectedIndex="0"
                           AutomationProperties.Name="심각도" SelectionChanged="OnSearch" MinHeight="32" Margin="0,0,6,4">
-                  <ComboBoxItem Content="모든 유형" Tag=""/>
+                  <ComboBoxItem Content="모든 판정" Tag=""/>
                   <ComboBoxItem Content="차단" Tag="FAIL"/>
                   <ComboBoxItem Content="경고" Tag="WARN"/>
                   <ComboBoxItem Content="정보" Tag="INFO"/>
@@ -488,7 +488,7 @@
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="개인정보 유형" Binding="{Binding Title}" Width="1.65*" MinWidth="97" ElementStyle="{StaticResource Cell}"/>
                   <DataGridTextColumn Header="규칙" Binding="{Binding Label}" Width="1.4*" MinWidth="85" ElementStyle="{StaticResource Kind}"/>
-                  <DataGridTextColumn Header="관찰" Binding="{Binding Count, StringFormat=N0}" Width="1*" MinWidth="55"
+                  <DataGridTextColumn Header="탐지" Binding="{Binding Count, StringFormat=N0}" Width="1*" MinWidth="55"
                                       HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>
                   <DataGridTextColumn Header="위치" Binding="{Binding Retained, StringFormat=N0}" Width="1*" MinWidth="55"
                                       HeaderStyle="{StaticResource CountHeader}" ElementStyle="{StaticResource Count}"/>

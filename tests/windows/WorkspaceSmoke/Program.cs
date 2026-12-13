@@ -22,6 +22,14 @@ internal static partial class Program
         var launch = Control<Button>(window, "OpenManifestButton");
         var startOver = Control<Button>(window, "NewInspectionButton");
         var art = Control<Image>(window, "VerificationArtwork");
+        var instruction = Control<TextBlock>(window, "StartMessage").Text;
+        Check(instruction.Contains("매니페스트") && instruction.Contains("Ctrl+O"),
+            "The drop target must identify the manifest, not any JSON document.");
+        var pinHelp = Control<TextBlock>(window, "PinHelp").Text;
+        Check(pinHelp.Contains("64자") && pinHelp.Contains("검사") && pinHelp.Contains("대조"),
+            "Explain when the contract is matched and why the pin needs 64 characters.");
+        Check(Control<TextBlock>(window, "LegacyHelp").Text.Contains("해제"),
+            "Explain how to return to a v1 inspection with a contract selected.");
         Check(verdict.Visibility == Visibility.Collapsed &&
               Control<Border>(window, "ExportBand").Visibility == Visibility.Collapsed,
               "The welcome page must not show empty verdicts or inactive export tools.");
@@ -47,10 +55,14 @@ internal static partial class Program
         var search = Control<TextBox>(window, "FindingSearch");
         Present(window, report);
         Layout(window, 1120, 700, folder, "blocked");
+        Check(Control<TextBlock>(window, "Status").Text.Contains("경고 200건"),
+            "The verdict and severity filter must use the same word for warnings.");
         Check(verdict.Visibility == Visibility.Visible &&
               Control<Border>(window, "ExportBand").Visibility == Visibility.Visible &&
               startOver.IsEnabled, "The review page must show its verdict and return action.");
         startOver.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Control<TextBlock>(window, "Status").Text == instruction,
+            "The new inspection action must restore the manifest instruction.");
         Check(Control<Grid>(window, "Welcome").Visibility == Visibility.Visible &&
               !Control<Button>(window, "ExportButton").IsEnabled && issues.Items.Count == 0,
               "Returning to setup must clear prior findings and export state.");
@@ -68,6 +80,8 @@ internal static partial class Program
         search.Text = "";
         var gate = Control<ComboBox>(window, "GateFilter");
         var severity = Control<ComboBox>(window, "SeverityFilter");
+        Check(severity.SelectedItem is ComboBoxItem { Content: "모든 판정" },
+            "The severity filter must be distinct from the PII type selector.");
         gate.SelectedValue = "CONTRACT";
         Check(issues.Items.Count == 0 && !details.Text.Contains("[REDACTED:"), "No stale evidence on empty filter.");
         gate.SelectedValue = "PII";
@@ -158,6 +172,17 @@ internal static partial class Program
                 .SetValue(window, contractFile);
             pin.Text = contractPin;
             Call(window, "ContractChanged");
+            if (pass)
+            {
+                Control<Button>(window, "NewInspectionButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout(window, 1120, 700, folder, "ready-contract");
+                Check(pin.LineCount == 1, "The full desktop pin must fit without an orphaned suffix.");
+                Check(pin.Text == currentPin && pin.ExtentWidth <= pin.ViewportWidth + 1 &&
+                      pin.ExtentHeight <= pin.ViewportHeight + 1 &&
+                      Control<Button>(window, "ClearContractButton").IsEnabled &&
+                      Control<TextBlock>(window, "PinHint").Text.Contains("형식"),
+                    "Show the complete public demo pin and distinguish syntax from contract validation.");
+            }
             var contract = Call(window, "SelectedContract");
             Call(window, "ShowReport", report, "manifest.json", false, pass ? 0 : 1, contract);
             Layout(window, 1120, 700, folder, name);

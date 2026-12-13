@@ -36,6 +36,8 @@ internal static partial class Program
         tab.IsSelected = true;
         SelectKind("PII_UNMASKED", "EMAIL", 300, 197, 103);
         Layout(window, 1120, 700, folder, "pii-counts");
+        Check(kinds.Columns[2].Header is "탐지" && details.Text.Contains("탐지 300건"),
+            "The type table and its evidence must identify detection counts consistently.");
         Check(jump.IsEnabled && details.Text.Contains("이메일") && details.Text.Contains("103건"),
             "Summarize observed and omitted evidence for the selected kind.");
         SelectKind("PII_UNMASKED", "KR_MOBILE", 5, 0, 5);

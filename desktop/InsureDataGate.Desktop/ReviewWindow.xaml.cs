@@ -49,7 +49,7 @@ public partial class ReviewWindow : Window
         if (IsBusy || !CanDiscard()) return;
         ClearResult();
         Title = Caption;
-        Status.Text = "JSON 파일을 이 창에 놓거나 Ctrl+O로 여세요.";
+        Status.Text = "매니페스트를 이 창에 놓거나 Ctrl+O로 여세요.";
         SetBusy(false);
         ContractButton.Focus();
     }
@@ -652,7 +652,7 @@ public partial class ReviewWindow : Window
         int total = report.Events.Count + report.OmittedEvents;
         int Occurrences(string severity) => report.Counts
             .Where(pair => InspectionReportV2.Severity(pair.Key) == severity).Sum(pair => pair.Value);
-        Status.Text = $"차단 {Occurrences("FAIL"):N0}건   ·   주의 {Occurrences("WARN"):N0}건   ·   정보 {Occurrences("INFO"):N0}건   ·   {(isSaved ? "읽기 전용" : "미저장")}";
+        Status.Text = $"차단 {Occurrences("FAIL"):N0}건   ·   경고 {Occurrences("WARN"):N0}건   ·   정보 {Occurrences("INFO"):N0}건   ·   {(isSaved ? "읽기 전용" : "미저장")}";
         IntegrityState.Text = Gate("integrity");
         PiiState.Text = Gate("pii");
         ContractState.Text = Gate("contract");
