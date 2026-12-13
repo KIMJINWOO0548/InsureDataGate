@@ -1,7 +1,7 @@
 """Offline visual comparison of two projected aggregate gate reports."""
 
 from .gate_changes import project_comparison
-from .gate_html import _LABELS, _SEVERITIES, _STYLE, _icon
+from .gate_html import _KIND_LABELS, _LABELS, _SEVERITIES, _STYLE, _icon
 from .review_v2 import GUIDANCE
 
 _TEXT = {
@@ -10,6 +10,7 @@ _TEXT = {
     "INCREASED": "증가",
     "DECREASED": "감소",
     "UNCHANGED": "동일",
+    "MIX_CHANGED": "유형 변동",
     "WITHHELD": "보류",
 }
 _REASONS = {
@@ -25,11 +26,11 @@ _STYLE_CHANGES = """
 .matrix tr+tr{border-top:1px solid var(--rule)}
 .matrix th:first-child{text-align:left;padding-left:0}
 .matrix thead th{color:var(--sub);font-weight:500}
-.matrix .total{font-weight:700;background:#f0f5f4}
+.matrix .total{font-weight:700;background:var(--muted)}
 .total :is(td,th):is(:first-child,:last-child){padding-inline:8px}
 .matrix td{font-weight:700}
 .matrix small{display:block}
-.note{padding:12px 36px;background:#fff7e4;color:#704409}
+.note{padding:14px 22px;background:#fff7e4;color:#704409;margin:14px 0;border-color:#efd9ad}
 .entries{padding:10px 36px 24px}
 .columns,.entry summary{display:grid;align-items:center;grid-template-columns:1fr 16% 16% 21%;gap:12px;
 padding:15px 8px;text-align:right}
@@ -37,18 +38,22 @@ padding:15px 8px;text-align:right}
 .columns span:first-child,.entry .name{text-align:left}
 .entry{border-top:1px solid var(--rule);scroll-margin-top:18px}
 .entry summary{color:var(--ink);list-style:none;outline-offset:-2px}
-.entry:target summary,.entry[open] summary{background:#e8f4f1}
-.entry summary:hover{background:#deeeeb}
+.entry:target summary,.entry[open] summary{background:#f0f5ff;border-radius:9px}
+.entry summary:hover{background:#e8effd}
 .entry .name{display:flex;align-items:center;gap:10px}
-.name svg{color:var(--teal);width:16px}
+.name svg{color:var(--blue);width:16px}
 .entry[open] .name svg{transform:rotate(90deg)}
 .name code{display:block;font-weight:400;font-size:.81rem;color:var(--sub);margin-top:3px}
 .entry .num{font-weight:500}
 .count-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .entry .movement{display:flex;justify-content:flex-end;align-items:baseline;gap:10px;flex-wrap:wrap}
 .movement b{font-weight:700}
-.explain{padding:14px 36px 22px;max-width:78ch}
-.explain p{margin-top:5px;color:var(--sub)}
+.explain{padding:19px 34px 26px}
+.explain b{color:var(--blue);font-size:.92rem}
+.explain p{margin-top:5px;color:var(--sub);max-width:74ch}
+.composition{margin:17px 0 2px}
+.composition th:first-child{width:40%}
+.composition td{font-variant-numeric:tabular-nums}
 .FAIL,.BLOCK{color:var(--red)}
 .muted{color:var(--sub)}
 .observations{padding:22px 36px}
@@ -71,8 +76,13 @@ padding:15px 8px;text-align:right}
 .entry .name svg{width:13px}
 .count-label{display:block;position:static;width:auto;height:auto;clip-path:none;
 font:normal .8rem/1.6 "Malgun Gothic",sans-serif;color:var(--sub)}
-.entry .movement{gap:4px;align-self:end;font-size:.92rem}
+.entry .movement{gap:4px;align-self:end;font-size:.9rem}
+.composition th:first-child{width:31%}
 .explain{padding:8px 4px 16px}
+}
+@media(max-width:360px){
+.first{padding-inline:8px}
+.composition th:first-child{width:36%}
 }
 @media print{
 .entries{padding-inline:0}
@@ -104,6 +114,31 @@ def _matrix(sides):
     )
 
 
+def _kind_table(row):
+    if not row.get("kinds"):
+        return ""
+    rows = []
+    for item in row["kinds"]:
+        state = item["change"]
+        before, after = (
+            "—" if item[key] is None else f"{item[key]:,}"
+            for key in ("baseline", "candidate")
+        )
+        delta = item["delta"]
+        tone = row["severity"] if state in ("NEW", "INCREASED") else "muted"
+        difference = f" {delta:+,}" if delta else ""
+        rows.append(
+            f'<tr><th scope="row">{_KIND_LABELS[item["kind"]]}</th>'
+            f'<td>{before}</td><td>{after}</td><td class="{tone}">{_TEXT[state]}{difference}</td></tr>'
+        )
+    return (
+        '<table class="composition" aria-label="개인정보 유형별 변화"><thead><tr>'
+        '<th scope="col">개인정보 유형</th><th scope="col">이전</th>'
+        '<th scope="col">후보</th><th scope="col">변화</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table>"
+    )
+
+
 def _entry(row):
     code, change, severity = row["code"], row["change"], row["severity"]
     title, action = GUIDANCE[code]
@@ -114,7 +149,7 @@ def _entry(row):
     delta = row["delta"]
     difference = f'<span class="num">{delta:+,}</span>' if delta else ""
     tone = "muted"
-    if change in ("NEW", "INCREASED"):
+    if change in ("NEW", "INCREASED", "MIX_CHANGED"):
         tone = severity
     elif change == "WITHHELD":
         tone = "WARN"
@@ -122,13 +157,16 @@ def _entry(row):
     elif change == "ABSENT":
         action = "후보에서는 이 규칙이 보고되지 않았습니다. 개별 행이 수정됐는지는 원본에서 확인하세요."
     gate = _LABELS.get(row["gate"], "검사 범위")
-    return f"""<details class="entry" id="change-{code}" data-change="{change}">
+    opened = " open" if change == "MIX_CHANGED" else ""
+    if opened:
+        action = "전체 건수는 같지만 검출된 유형별 건수가 달라졌습니다. " + action
+    return f"""<details class="entry" id="change-{code}" data-change="{change}"{opened}>
 <summary><span class="name"><svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 2 4 4-4 4"/></svg>
 <span>{title}<code>{code}</code></span></span>
 <span class="num"><span class="count-label">이전 </span>{before}</span>
 <span class="num"><span class="count-label">후보 </span>{after}</span>
 <span class="movement {tone}"><b>{_TEXT[change]}</b>{difference}</span></summary>
-<div class="explain"><b>{gate} · {_SEVERITIES[severity]} 규칙</b><p>{action}</p></div></details>"""
+<div class="explain"><b>{gate} · {_SEVERITIES[severity]} 규칙</b><p>{action}</p>{_kind_table(row)}</div></details>"""
 
 
 def _observations(sides):

@@ -98,6 +98,28 @@ def review_order(code):
     return rank, code == "CHECK_NOT_RUN", code
 
 
+def checked_pii_counts(raw, counts, events=()):
+    """Validate optional aggregates against complete rule totals and retained events."""
+    codes = (CODES["pii"] - {"CHECK_NOT_RUN"}) & counts.keys()
+    if type(raw) is not dict or raw.keys() != codes:
+        return None
+    clean = {}
+    for code in sorted(codes):
+        group = raw[code]
+        kinds = {"KR_ACCOUNT"} if code == "PII_SUSPECTED" else KINDS
+        if type(group) is not dict or not group or not group.keys() <= kinds:
+            return None
+        if any(type(n) is not int or not 0 < n <= counts[code] for n in group.values()):
+            return None
+        if sum(group.values()) != counts[code]:
+            return None
+        clean[code] = {kind: group[kind] for kind in sorted(kinds) if kind in group}
+    shown = Counter((e["code"], e["kind"]) for e in events if e["code"] in codes)
+    if any(n > clean[code].get(kind, 0) for (code, kind), n in shown.items()):
+        return None
+    return clean
+
+
 def public_event(event):
     """Project a report event for HTML, even when its caller supplied the report."""
     if type(event) is not dict:
@@ -133,6 +155,7 @@ def public_event(event):
 class EventCollector:
     def __init__(self):
         self.counts = Counter()
+        self._pii_counts = {}
         self.coverage = dict.fromkeys(GATES, True)
         self.failures = set()
         self._representatives = {}
@@ -141,6 +164,10 @@ class EventCollector:
 
     def add(self, gate, code, location, *, severity="FAIL", kind=None, metrics=None):
         self.counts[code] += 1
+        if gate == "pii" and kind is not None:
+            if code not in self._pii_counts:
+                self._pii_counts[code] = Counter()
+            self._pii_counts[code][kind] += 1
         if severity == "FAIL" and code != "CHECK_NOT_RUN":
             self.failures.add(gate)
         coordinate = tuple(
@@ -192,7 +219,9 @@ class EventCollector:
         self.coverage[gate] = False
         self.add(gate, "CHECK_NOT_RUN", location)
 
-    def report(self, manifest_sha256=None, contract_sha256=None):
+    def report(
+        self, manifest_sha256=None, contract_sha256=None, *, include_pii_counts=False
+    ):
         checks = {
             gate: {
                 "status": "FAIL"
@@ -209,7 +238,7 @@ class EventCollector:
             zip(self._keys, self._events)
         )
         retained.sort(key=lambda item: item[0][1])
-        return {
+        result = {
             "schema_version": SCHEMA_VERSION,
             "status": "PASS" if passed else "BLOCK",
             "checks": checks,
@@ -220,3 +249,9 @@ class EventCollector:
             "contract_sha256": contract_sha256 if passed else None,
             "policy_version": POLICY_VERSION,
         }
+        if include_pii_counts:
+            result["pii_counts"] = {
+                code: dict(sorted(group.items()))
+                for code, group in sorted(self._pii_counts.items())
+            }
+        return result

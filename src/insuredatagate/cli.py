@@ -9,7 +9,7 @@ from . import __version__
 from .comparison import compare, review
 from .duplicate_review import review_duplicates
 from .fact_review import PROFILE, review_facts
-from .gate_changes import compare_gates
+from .gate_changes import compare_gates, rule_totals
 from .report_v2 import SCHEMA_VERSION as REPORT_V2
 from .report_v2 import review_order, severity_for
 from .reporting import render_html
@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     changes.add_argument("candidate", type=Path)
     changes.add_argument("--contract", required=True, type=Path)
     changes.add_argument("--contract-sha256", required=True)
+    for command in (check, changes):
+        command.add_argument("--pii-breakdown", action="store_true",
+                             help="Include per-rule and per-kind totals in v2 JSON")
     workspace = commands.add_parser("review", help="Review grouped case changes and verified source references")
     workspace.add_argument("baseline", type=Path)
     workspace.add_argument("candidate", type=Path)
@@ -136,9 +139,11 @@ def main(argv: list[str] | None = None) -> int:
             report = review_duplicates(args.manifest)
         elif args.command in ("check", "export-inputs") and (
             args.contract is not None or args.contract_sha256 is not None
+            or (args.command == "check" and args.pii_breakdown)
         ):
             report, context = inspect_snapshot(args.manifest, contract_path=args.contract,
-                                               expected_contract_sha256=args.contract_sha256)
+                                               expected_contract_sha256=args.contract_sha256,
+                                               include_pii_counts=args.command == "check")
         else:
             report = verify(args.manifest)
 
@@ -161,18 +166,25 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{report['status']}: {len(report['cases'])} cases; {count} asserted fields; {PROFILE}")
             return 0 if report["status"] == "SUPPORTED" else 1
         if args.command in ("check", "compare", "review", "review-duplicates"):
-            serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+            public = report
+            if args.command == "check" and not args.pii_breakdown and "pii_counts" in report:
+                public = {k: v for k, v in report.items() if k != "pii_counts"}
+            serialized = json.dumps(public, ensure_ascii=False, indent=2) + "\n"
             if args.report is not None:
                 _write_new(args.report, serialized)
             if args.html is not None:
                 _write_new(args.html, render_html(report))
             if args.json:
-                print(json.dumps(report, ensure_ascii=True, indent=2))
+                print(json.dumps(public, ensure_ascii=True, indent=2))
             elif report.get("schema_version") == REPORT_V2:
                 print(f"{report['status']}: {sum(report['counts'].values())} event(s), "
                       f"{report['omitted_events']} omitted")
                 for code in sorted(report["counts"], key=review_order):
                     print(f"  {severity_for(code)} {code} ({report['counts'][code]})")
+                    for kind, total in report.get("pii_counts", {}).get(code, {}).items():
+                        shown = sum(event["code"] == code and event.get("kind") == kind
+                                    for event in report["events"])
+                        print(f"    {kind}: {total} total, {shown} shown, {total - shown} omitted")
                     for event in report["events"]:
                         if event["code"] == code:
                             detail = " " + event["summary"] if "kind" in event else ""
@@ -270,18 +282,36 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
+def _print_movement(label, row):
+    values = (
+        ""
+        if row["delta"] is None
+        else (f"  {row['baseline']} -> {row['candidate']} ({row['delta']:+d})")
+    )
+    print(f"  {label}  {row['change']}{values}")
+
+
 def _compare_gates(args):
     target = args.report or args.html
     if target is not None and not local_v2_path(target):
         raise OSError("Local output path required")
-    result = compare_gates(args.baseline, args.candidate, contract_path=args.contract,
-                           expected_contract_sha256=args.contract_sha256)
-    serialized = json.dumps(result, indent=2, ensure_ascii=True) + "\n"
-    if target is not None:
-        _write_new(target, render_html(result) if args.html is not None else serialized)
-    if args.json:
-        print(serialized, end="")
-    else:
+    result = compare_gates(
+        args.baseline,
+        args.candidate,
+        contract_path=args.contract,
+        expected_contract_sha256=args.contract_sha256,
+        include_pii_counts=True,
+    )
+    if args.html is not None:
+        _write_new(args.html, render_html(result))
+    if args.json or args.report is not None:
+        public = result if args.pii_breakdown else rule_totals(result)
+        serialized = json.dumps(public, indent=2, ensure_ascii=True) + "\n"
+        if args.report is not None:
+            _write_new(args.report, serialized)
+        if args.json:
+            print(serialized, end="")
+    if not args.json:
         print(f"{result['status']}  {result['comparison']}")
         if result["reason"]:
             print(result["reason"])
@@ -290,7 +320,7 @@ def _compare_gates(args):
             if side is not None:
                 print(f"  {name} {side['status']}")
         for row in result["rows"]:
-            values = "" if row["delta"] is None else (
-                f"  {row['baseline']} -> {row['candidate']} ({row['delta']:+d})")
-            print(f"  {row['code']}  {row['change']}{values}")
+            _print_movement(row["code"], row)
+            for kind in row.get("kinds", ()):
+                _print_movement("  " + kind["kind"], kind)
     return 0 if result["status"] == "PASS" else 1

@@ -22,6 +22,14 @@ def comparison_pages(temp):
         (temp / side).mkdir()
     base, candidate = V2Fixture(temp / "base"), V2Fixture(temp / "candidate")
     marker = "browser-comparison@example.invalid"
+    mobile = "010-" + "0000-" + "0000"
+    private = [
+        marker,
+        mobile,
+        mobile.replace("-", ""),
+        *(row["input"] for row in base.cases),
+        *(row["expected"] for row in base.gold),
+    ]
     base.source.write_text(marker, encoding="utf-8")
     base.save()
     candidate.gold[0]["reviewed_by"] = candidate.cases[0]["created_by"]
@@ -32,7 +40,20 @@ def comparison_pages(temp):
         candidate.verify()["counts"] == {"SELF_REVIEW": 1}, "Unexpected candidate gate"
     )
 
-    for name, pin in (("turnover", base.pin), ("invalid-pin", "0" * 64)):
+    for name, pin in (
+        ("turnover", base.pin),
+        ("invalid-pin", "0" * 64),
+        ("pii-turnover", base.pin),
+    ):
+        if name == "pii-turnover":
+            candidate.gold[0]["reviewed_by"] = base.gold[0]["reviewed_by"]
+            for fixture, value in ((base, marker), (candidate, mobile)):
+                fixture.source.write_text((value + "\n") * 300, encoding="utf-8")
+                fixture.save()
+                require(
+                    fixture.verify()["counts"] == {"PII_UNMASKED": 300},
+                    "Unexpected comparison type totals",
+                )
         path = temp / f"{name}.html"
         run = subprocess.run(
             [
@@ -60,8 +81,9 @@ def comparison_pages(temp):
         )
         require(
             all(
-                marker.encode() not in body
+                value.encode() not in body
                 for body in (run.stdout, run.stderr, path.read_bytes())
+                for value in private
             ),
             "Comparison exposed source text",
         )
@@ -104,7 +126,47 @@ def reports():
             kind="KR_ACCOUNT",
         )
     events.add("pii", "PII_UNMASKED", "gold[1].expected", kind="EMAIL")
-    yield "noisy", events.report()
+    legacy = events.report()
+    legacy.pop("pii_counts", None)
+    yield "noisy", legacy
+
+    kinds = EventCollector()
+    for row in range(1, 301):
+        kinds.add("pii", "PII_UNMASKED", f"cases[{row}].input", kind="EMAIL")
+    for row, kind in enumerate(("PAN", "KR_RRN", "KR_MOBILE", "KR_ACCOUNT"), 1):
+        kinds.add("pii", "PII_UNMASKED", f"gold[{row}].expected", kind=kind)
+    yield "pii-kinds", kinds.report(include_pii_counts=True)
+
+
+def check_kinds(page, selector):
+    article = page.locator(selector)
+    require(
+        article.locator("tbody tr").count() == 5
+        and article.locator("tbody tr").first.locator("td").all_inner_texts()
+        == ["300", "196", "104"],
+        "Incorrect PII count breakdown",
+    )
+    for kind, location in (
+        ("EMAIL", "cases[196].input"),
+        ("KR_MOBILE", "gold[3].expected"),
+    ):
+        group = f'{selector} details[data-kind="{kind}"]'
+        details = page.locator(group)
+        require(
+            details.count() == 1 and not details.evaluate("el => el.open"),
+            "Expected collapsed type",
+        )
+        keyboard_activate(page, group + " > summary")
+        require(
+            details.evaluate("el => el.open")
+            and location in details.inner_text()
+            and article.locator("details[open]").count() == 1,
+            "Wrong PII locations expanded",
+        )
+        require(page.evaluate(FITS), "Expanded type overflow")
+        if kind == "EMAIL":
+            page.keyboard.press("Enter")
+            require(not details.evaluate("el => el.open"), "Could not collapse type")
 
 
 def check_comparison(page, name):
@@ -119,13 +181,47 @@ def check_comparison(page, name):
         )
         return
 
-    target = "#change-SELF_REVIEW"
-    require(
-        page.locator(f'details{target}[data-change="NEW"]').count() == 1
-        and page.locator('details#change-PII_UNMASKED[data-change="ABSENT"]').count()
-        == 1,
-        "Equal totals concealed blocker turnover",
-    )
+    mix = name == "pii-turnover"
+    target = "#change-PII_UNMASKED" if mix else "#change-SELF_REVIEW"
+    if mix:
+        require(
+            page.locator(f'details{target}[data-change="MIX_CHANGED"][open]').count()
+            == 1,
+            "Equal PII totals concealed a change of type",
+        )
+        table = page.locator(f'{target} table[aria-label="개인정보 유형별 변화"]')
+        require(
+            table.is_visible() and table.locator("tbody tr").count() == 2,
+            "Missing type rows",
+        )
+        for label in ("휴대전화", "이메일"):
+            row = table.locator("tbody tr").filter(has_text=label)
+            require(
+                row.count() == 1 and "300" in row.inner_text(), "Type totals truncated"
+            )
+        # A text range measures the actual lines, excluding cell padding and
+        # the button's touch target. Font fallback can split a line into runs.
+        wrapped = page.locator(f"header a.first, {target} tbody th").evaluate_all(
+            """elements => elements.filter(el => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                const text = range.getBoundingClientRect();
+                const line = parseFloat(getComputedStyle(el).lineHeight);
+                return !text.height || text.height > line + 1 || el.scrollWidth > el.clientWidth;
+            }).map(el => el.localName === 'a' ? 'action' : 'type')"""
+        )
+        require(
+            not wrapped, "Wrapped or clipped comparison labels: " + ", ".join(wrapped)
+        )
+    else:
+        require(
+            page.locator(f'details{target}[data-change="NEW"]').count() == 1
+            and page.locator(
+                'details#change-PII_UNMASKED[data-change="ABSENT"]'
+            ).count()
+            == 1,
+            "Equal totals concealed blocker turnover",
+        )
     require(
         page.locator("header a").first.get_attribute("href") == target,
         "First action must lead to the new blocker",
@@ -137,6 +233,11 @@ def check_comparison(page, name):
         page.keyboard.press("Tab")
     require(summary.count() == 1, "Rule summary not keyboard reachable")
     page.keyboard.press("Enter")
+    if mix:
+        require(
+            page.locator(f"{target}[open]").count() == 0, "PII change did not collapse"
+        )
+        page.keyboard.press("Enter")
     require(page.locator(f"{target}[open]").count() == 1, "New rule did not expand")
     require(page.evaluate(FITS), "Expanded comparison overflow")
 
@@ -178,6 +279,7 @@ def check_page(page, name, report):
         "contract": "CONTRACT_COLUMN_ADDED",
         "contrast": "CONTRACT_NULL_SPIKE",
         "noisy": "PII_SUSPECTED",
+        "pii-kinds": "PII_UNMASKED",
     }[name]
     selector = f"article#rule-{code}"
     keyboard_activate(page, f'nav a[href="#rule-{code}"]')
@@ -188,6 +290,8 @@ def check_page(page, name, report):
     if name == "contrast":
         text = page.locator(selector).inner_text()
         require("0 / 30" in text and "3 / 30" in text, "Missing null counts")
+    if name == "pii-kinds":
+        check_kinds(page, selector)
     if name == "noisy":
         require(
             "gold[1].expected" in page.locator("#rule-PII_UNMASKED").inner_text(),
@@ -239,6 +343,9 @@ def run(channel, output, evidence):
                 page.goto(path.as_uri())
                 page.screenshot(path=output / artifact, full_page=True)
                 check_page(page, name, report)
+                if name == "pii-kinds":
+                    step["expanded"] = f"{name}-{width}x{height}-expanded.png"
+                    page.screenshot(path=output / step["expanded"], full_page=True)
                 require(
                     requests == [path.as_uri()],
                     "Unexpected request",

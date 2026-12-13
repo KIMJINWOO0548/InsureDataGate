@@ -3,7 +3,14 @@
 from pathlib import Path
 
 from . import validator
-from .report_v2 import CODES, GATES, review_order, severity_for
+from .report_v2 import (
+    CODES,
+    GATES,
+    KINDS,
+    checked_pii_counts,
+    review_order,
+    severity_for,
+)
 
 SCHEMA_VERSION = "insuredatagate.gate-comparison.v1"
 _GATE = {
@@ -20,15 +27,25 @@ _PROFILE_CHANGES = {
     "CONTRACT_LOW_SAMPLE",
 }
 _NULL_RATES = {"CONTRACT_NULL_SPIKE", "CONTRACT_NULL_CAP"}
+_SIDE_FIELDS = ("status", "checks", "counts")
+_RANK = {
+    "NEW": 0,
+    "INCREASED": 1,
+    "MIX_CHANGED": 2,
+    "UNCHANGED": 3,
+    "DECREASED": 4,
+    "WITHHELD": 5,
+    "ABSENT": 6,
+}
 
 
-def _compare_rule(code, before, after, comparable, profile_changed):
-    gate = _GATE.get(code)
-    left = right = delta = None
-    change = "WITHHELD"
-    if gate in comparable and not (profile_changed and code in _NULL_RATES):
-        left = before["counts"].get(code, 0)
-        right = after["counts"].get(code, 0)
+def _movement(key, before, after, comparable):
+    if not comparable:
+        left = right = delta = None
+        change = "WITHHELD"
+    else:
+        left = before.get(key, 0)
+        right = after.get(key, 0)
         delta = right - left
         if not left:
             change = "NEW"
@@ -39,9 +56,6 @@ def _compare_rule(code, before, after, comparable, profile_changed):
         else:
             change = "UNCHANGED"
     return {
-        "gate": gate,
-        "code": code,
-        "severity": severity_for(code),
         "baseline": left,
         "candidate": right,
         "delta": delta,
@@ -49,20 +63,36 @@ def _compare_rule(code, before, after, comparable, profile_changed):
     }
 
 
+def _compare_rule(code, before, after, comparable, profile_changed):
+    gate = _GATE.get(code)
+    covered = gate in comparable and not (profile_changed and code in _NULL_RATES)
+    row = {
+        "gate": gate,
+        "code": code,
+        "severity": severity_for(code),
+        **_movement(code, before["counts"], after["counts"], covered),
+    }
+    if gate == "pii" and "pii_counts" in before:
+        left = before["pii_counts"].get(code, {})
+        right = after["pii_counts"].get(code, {})
+        row["kinds"] = sorted(
+            (
+                {"kind": kind, **_movement(kind, left, right, covered)}
+                for kind in left.keys() | right.keys()
+            ),
+            key=lambda item: (_RANK[item["change"]], item["kind"]),
+        )
+        if row["change"] == "UNCHANGED" and left != right:
+            row["change"] = "MIX_CHANGED"
+    return row
+
+
 def _priority(row):
     # Active failures first, including turnover hidden by unchanged totals.
-    rank = {
-        "NEW": 0,
-        "INCREASED": 1,
-        "UNCHANGED": 2,
-        "DECREASED": 3,
-        "WITHHELD": 4,
-        "ABSENT": 5,
-    }
     return (
         row["change"] == "ABSENT",
         review_order(row["code"])[0],
-        rank[row["change"]],
+        _RANK[row["change"]],
         row["code"] == "CHECK_NOT_RUN",
         row["code"],
     )
@@ -109,16 +139,22 @@ def compare_gates(
     *,
     contract_path: Path,
     expected_contract_sha256: str,
+    include_pii_counts: bool = False,
 ) -> dict:
     """Check both releases under one pin, retaining no public identifiers or hashes."""
     sides = []
     inventories = []
+    fields = _SIDE_FIELDS + (("pii_counts",) if include_pii_counts else ())
     for manifest in (baseline, candidate):
         inventory = validator.ComparisonInputs()
         report, _ = validator._inspect_snapshot(
-            manifest, contract_path, expected_contract_sha256, inventory
+            manifest,
+            contract_path,
+            expected_contract_sha256,
+            inventory,
+            include_pii_counts=include_pii_counts,
         )
-        sides.append({key: report[key] for key in ("status", "checks", "counts")})
+        sides.append({key: report[key] for key in fields})
         inventories.append(inventory)
     try:
         for inventory in inventories:
@@ -130,8 +166,23 @@ def compare_gates(
     return _result(*sides, reason=None if pinned else "CONTRACT_UNVERIFIED")
 
 
+def rule_totals(report):
+    """Rebuild legacy rows from a fresh comparison without reading inputs again."""
+    # Validate before dropping dimensions so mixed or inconsistent reports
+    # cannot become apparently trustworthy by requesting fewer fields.
+    report = project_comparison(report)
+    if report["baseline"] is None:
+        return report
+    sides = [
+        {key: report[name][key] for key in _SIDE_FIELDS}
+        for name in ("baseline", "candidate")
+    ]
+    reason = report["reason"] if report["comparison"] == "UNAVAILABLE" else None
+    return _result(*sides, reason=reason)
+
+
 def _public_side(side):
-    if type(side) is not dict or set(side) != {"status", "counts", "checks"}:
+    if type(side) is not dict or not set(_SIDE_FIELDS) <= side.keys():
         return None
     raw = side["counts"]
     checks = side["checks"]
@@ -139,7 +190,7 @@ def _public_side(side):
         return None
     counts = {
         key: raw[key]
-        for key in _GATE.keys() | {"CHECK_NOT_RUN"}
+        for key in sorted(_GATE.keys() | {"CHECK_NOT_RUN"})
         if type(raw.get(key)) is int and 0 < raw[key] <= 1_000_000_000
     }
     if len(counts) != len(raw) or sum(counts.values()) > 1_000_000_000:
@@ -166,7 +217,19 @@ def _public_side(side):
         else "BLOCK"
     )
     clean = {"status": status, "checks": verified, "counts": counts}
+    if "pii_counts" in side:
+        clean["pii_counts"] = checked_pii_counts(side["pii_counts"], counts)
+        if clean["pii_counts"] is None:
+            return None
     return clean if clean == side else None
+
+
+def _valid_numbers(row):
+    # Normal dictionary equality accepts booleans and integer-valued floats.
+    return type(row) is dict and all(
+        row.get(key) is None or type(row[key]) is int
+        for key in ("baseline", "candidate", "delta")
+    )
 
 
 def project_comparison(report):
@@ -178,16 +241,20 @@ def project_comparison(report):
     if type(rows) is not list or len(rows) > len(_GATE) + 1:
         return invalid
     for row in rows:
-        if type(row) is not dict or any(
-            row.get(key) is not None and type(row[key]) is not int
-            for key in ("baseline", "candidate", "delta")
+        if not _valid_numbers(row):
+            return invalid
+        kinds = row.get("kinds", [])
+        if (
+            type(kinds) is not list
+            or len(kinds) > len(KINDS)
+            or not all(map(_valid_numbers, kinds))
         ):
             return invalid
     if report.get("reason") == "SNAPSHOT_CHANGED":
         clean = _result(None, None, "SNAPSHOT_CHANGED")
     else:
         sides = [_public_side(report.get(key)) for key in ("baseline", "candidate")]
-        if None in sides:
+        if None in sides or sides[0].keys() != sides[1].keys():
             return invalid
         unverified = report.get("reason") == "CONTRACT_UNVERIFIED"
         clean = _result(*sides, reason="CONTRACT_UNVERIFIED" if unverified else None)

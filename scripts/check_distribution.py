@@ -1,7 +1,9 @@
 """Build self-check using an already-installed setuptools; no package publication."""
 
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -65,6 +67,7 @@ def check_gate_demo(run, cli, demo, temp):
         else:
             assert report["contract_sha256"] == pin
             assert "CONTRACT_NULL_SPIKE" not in page
+            check_pii_breakdown(run, cli, manifest, contract, temp)
 
         comparison_path = temp / f"gate-comparison-{name}.html"
         comparison = (cli, "compare-gates", manifest, manifest, *contract)
@@ -83,6 +86,40 @@ def check_gate_demo(run, cli, demo, temp):
         page = comparison_path.read_text(encoding="utf-8")
         assert "Content-Security-Policy" in page and 'data-change="UNCHANGED"' in page
         assert pin not in result.stdout + result.stderr + page
+
+
+def check_pii_breakdown(run, cli, manifest, contract, temp):
+    root = shutil.copytree(manifest.parent, temp / "gate-pii", symlinks=True)
+    source = root / "synthetic.txt"
+    marker = "distribution-check@fixture.invalid"
+    payload = (marker + "\n").encode("ascii") * 300
+    with source.open("xb") as output:
+        output.write(payload)
+    candidate = root / "candidate.json"
+    data = json.loads(manifest.read_bytes())
+    data["sources"][0].update(
+        path=source.name, sha256=hashlib.sha256(payload).hexdigest()
+    )
+    with candidate.open("x", encoding="utf-8") as output:
+        json.dump(data, output)
+
+    flags = (*contract, "--pii-breakdown", "--json")
+    checked = run(cli, "check", candidate, *flags, expected=1)
+    compared = run(cli, "compare-gates", manifest, candidate, *flags, expected=1)
+    for result in (checked, compared):
+        assert marker not in result.stdout + result.stderr
+    report = json.loads(checked.stdout)
+    assert report["status"] == "BLOCK" and len(report["events"]) == 200
+    assert report["counts"] == {"PII_UNMASKED": 300, "CONTRACT_COLUMN_ADDED": 1}
+    assert report["pii_counts"] == {"PII_UNMASKED": {"EMAIL": 300}}
+    delta = json.loads(compared.stdout)
+    assert delta["status"] == "BLOCK" and delta["comparison"] == "COMPLETE"
+    row = next(item for item in delta["rows"] if item["code"] == "PII_UNMASKED")
+    assert row["change"] == "NEW" and row["candidate"] == 300
+    (kind,) = row["kinds"]
+    assert (
+        kind["kind"] == "EMAIL" and kind["change"] == "NEW" and kind["candidate"] == 300
+    )
 
 
 def main() -> None:

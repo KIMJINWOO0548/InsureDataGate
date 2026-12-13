@@ -11,6 +11,7 @@ from .report_v2 import (
     GATES,
     POLICY_VERSION,
     SCHEMA_VERSION,
+    checked_pii_counts,
     public_event,
     severity_for,
 )
@@ -216,6 +217,7 @@ class Detail:
     location: str
     mask: str
     metrics: tuple | None
+    kind: str | None
 
 
 def _metrics(code, value):
@@ -256,12 +258,13 @@ def _details(events):
                 location,
                 summary if code.startswith("PII_") else "",
                 _metrics(code, event.get("metrics")) if code in _NULL_CODES else None,
+                event.get("kind") if code.startswith("PII_") else None,
             )
 
 
 def _consistent(report, checks, counts, details):
     if (
-        set(report) != _FIELDS
+        set(report) - {"pii_counts"} != _FIELDS
         or report["policy_version"] != POLICY_VERSION
         or report["schema_version"] != SCHEMA_VERSION
     ):
@@ -295,6 +298,12 @@ def _consistent(report, checks, counts, details):
             or event["summary"] != (item.mask or item.code)
         ):
             return False
+
+    if (
+        "pii_counts" in report
+        and checked_pii_counts(report["pii_counts"], counts, report["events"]) is None
+    ):
+        return False
 
     raw = report["checks"]
     if type(raw) is not dict or set(raw) != set(GATES) or len(checks) != len(GATES):

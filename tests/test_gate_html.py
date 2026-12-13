@@ -7,6 +7,15 @@ from insuredatagate.reporting import render_html
 
 
 class GateHTMLTests(unittest.TestCase):
+    def test_rule_navigation_has_named_destinations_and_local_severity(self):
+        events = EventCollector()
+        events.add("pii", "PII_UNMASKED", "cases[1].input", kind="EMAIL")
+        page = render_html(events.report())
+        self.assertTrue('aria-labelledby="title-PII_UNMASKED"' in page)
+        self.assertTrue('id="title-PII_UNMASKED"' in page)
+        article = page.split("<article ", 1)[1].split("</article>", 1)[0]
+        self.assertTrue(">차단</" in article)
+
     def test_unknown_schema_cannot_fall_through_to_metadata_rendering(self):
         marker = "untrusted@fixture.invalid"
         for schema in ("not-a-report", "insuredatagate.report.v1", None):

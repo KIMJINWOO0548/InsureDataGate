@@ -11,6 +11,13 @@ _LABELS = {
     "contract": "데이터 계약",
 }
 _SEVERITIES = {"FAIL": "차단", "WARN": "주의", "INFO": "정보"}
+_KIND_LABELS = {
+    "KR_RRN": "주민등록번호",
+    "KR_ACCOUNT": "계좌번호",
+    "PAN": "카드번호",
+    "KR_MOBILE": "휴대전화번호",
+    "EMAIL": "이메일",
+}
 _ICONS = {
     "PASS": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
     "FAIL": '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5m0 3v.1"/>',
@@ -20,106 +27,130 @@ _ICONS = {
 }
 _STYLE = """
 *{box-sizing:border-box}
-:root{--ink:#12333d;--sub:#465e66;--muted:#f2f6f5;--rule:#cbdad9;--teal:#00675e;--red:#a22d39;
---amber:#84500c;scrollbar-color:#73908f #e6eeed}
-::selection{background:#b4ebe1;color:#0a292c}
-body{margin:0;color:var(--ink);background:#f4f7f6;font:16px/1.6 "Segoe UI","Malgun Gothic",sans-serif;
+:root{--ink:#142441;--sub:#526480;--muted:#f5f7fc;--rule:#dce4f0;--blue:#284fc9;--teal:#007260;
+--red:#b32643;--amber:#874c09;--round:15px;--shadow:0 3px 8px #10255005}
+::selection{background:#ccdcff;color:#112653}
+body{margin:0;color:var(--ink);background:#f2f5fb;font:16px/1.58 "Segoe UI","Malgun Gothic",sans-serif;
 font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
-main,.brand,footer{width:min(1136px,92%);margin:auto}
+main,.brand,footer{width:min(1160px,93%);margin:auto}
 h1,h2,p,ul{margin:0}ul{list-style:none;padding:0}
-h1,h2{line-height:1.35;letter-spacing:-.03em;text-wrap:balance}
+h1,h2{line-height:1.35;letter-spacing:-.04em;text-wrap:balance}
 svg{width:1.25em;height:1.25em;flex:none;vertical-align:middle}
-a,summary{color:var(--teal);text-underline-offset:4px;cursor:pointer}
-a:focus-visible,summary:focus-visible,article:focus-visible{outline:3px solid #08776d;outline-offset:3px}
+a,summary{color:var(--blue);text-underline-offset:4px;cursor:pointer}
+a:focus-visible,summary:focus-visible,article:focus-visible{outline:3px solid #1845b6;outline-offset:3px}
 code,.num{font-family:Consolas,"Liberation Mono",monospace;word-break:break-word}
 .brand,.identity,.verdict,.gate,.article-head,.balance,.rank,.back,.metric,.row,.rule-name{display:flex;align-items:center;gap:12px}
 .brand,.balance,.article-head,.row{justify-content:space-between}
-.brand{padding:17px 0;color:#d5e8e7;font-size:.88rem}
-.identity{font-weight:700;letter-spacing:-.03em;color:white;font-size:1.14rem;gap:9px}
-.identity svg{color:#7ee5cd;font-size:1.3rem}
-.mast{background:var(--ink)}
-.sheet{background:white;border:1px solid var(--rule);border-top:none}
-header{display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:5%;padding:30px 36px;border-bottom:1px solid var(--rule)}
+.brand{padding:16px 0;color:var(--sub);font-size:.88rem}
+.identity{font-weight:700;letter-spacing:-.03em;color:var(--ink);font-size:1.23rem;gap:10px}
+.identity svg{color:white;background:var(--blue);width:35px;height:35px;padding:6px;border-radius:9px}
+.mast{background:white;border-bottom:1px solid var(--rule)}
+.sheet{padding-top:26px}
+header,nav,article,.clean,.entries,.observations,.note{border:1px solid var(--rule);border-radius:var(--round);
+background:white;box-shadow:var(--shadow)}
+header{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:5%;padding:29px 36px}
+header>ul,.matrix{font-size:.94rem}
+header>ul{display:grid;gap:6px}
 .verdict{flex-wrap:wrap;margin-bottom:10px}
-h1{font-size:clamp(1.9rem,3vw,2.45rem);font-weight:700}
-strong{font-size:.97rem;letter-spacing:.04em;padding:2px 10px;background:var(--teal);color:white;border-radius:4px}
-.block strong{background:var(--red)}
+h1{font-size:clamp(1.85rem,3vw,2.25rem);font-weight:700}
+strong,.rank b,.article-head b,.gate b{font-size:.8rem;font-weight:700;letter-spacing:.01em;padding:3px 9px;
+background:#dff7f1;color:#006554;border-radius:6px}
+.block strong,.gate.FAIL b,.rank b.FAIL,.article-head b.FAIL{color:#ac1e3a;background:#ffeaef}
 .why{color:var(--sub);max-width:36em;text-wrap:pretty}
-.first{display:inline-block;margin-top:8px;font-weight:600}
-.first:hover{color:var(--ink)}
-.gate{font-size:.96rem;padding:7px 0}
-.gate+.gate{border-top:1px solid #dde7e6}
-.gate span{margin-left:auto;font-size:.85rem;color:var(--sub)}
-.gate b{min-width:4.4em;text-align:right;font-size:.88rem}
+.first{display:inline-flex;align-items:center;min-height:44px;padding:9px 17px;margin-top:18px;
+font-size:.92rem;text-decoration:none;color:white;font-weight:600;background:var(--blue);border-radius:8px}
+.first:hover{background:#173eaf}
+.gate{padding:10px 15px;border-radius:9px;background:var(--muted)}
+.gate span{margin-left:auto;font-size:.83rem;color:var(--sub)}
+.gate b{min-width:5.6em;text-align:center}
 .PASS,.INFO,.PASS svg{color:var(--teal)}
 .FAIL{color:var(--red)}
 .NOT_RUN,.WARN{color:var(--amber)}
+.gate.NOT_RUN b,.rank b.WARN,.article-head b.WARN{background:#fff1d6;color:#784408}
 .gate div{color:var(--ink);font-weight:600}
-.balance{background:#e7f0ef;border-bottom:1px solid var(--rule);padding:13px 36px;flex-wrap:wrap;font-size:.93rem}
-.balance p{color:var(--sub);font-size:.9rem}
-.workspace{display:grid;grid-template-columns:31% minmax(0,1fr)}
-nav{padding:22px 0;border-right:1px solid var(--rule);background:#f9fbfb}
-nav h2{font-size:1rem;padding:0 24px 15px}
-nav a{display:block;padding:16px 24px;text-decoration:none;color:var(--ink);border-top:1px solid #dae4e3}
-nav a:hover,summary:hover,.back:hover{background:#def2ed}
-nav:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
-nav a:focus-visible{outline-offset:-4px}
-.rank{justify-content:space-between;font-size:.84rem;margin-bottom:3px}
+.balance{margin:20px 2px 14px;flex-wrap:wrap;gap:6px;font-size:.95rem;text-wrap:balance}
+.balance p{color:var(--sub);font-size:.875rem}
+.workspace{display:grid;grid-template-columns:28% minmax(0,1fr);gap:18px;align-items:start}
+nav{padding:18px 10px 10px}
+nav h2{font-size:.96rem;padding:0 11px 15px}
+nav li+li{border-top:1px solid var(--rule)}
+nav a{display:block;padding:14px 12px;text-decoration:none;color:var(--ink);border-radius:9px}
+nav a:hover,summary:hover,.back:hover{background:#edf3ff}
+nav:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+nav a:focus-visible{outline-offset:-3px}
+.rank{justify-content:space-between;font-size:.86rem;margin-bottom:6px;gap:8px}
 .rank span{font-weight:600;color:var(--sub)}
 .rule-name{line-height:1.5;font-weight:600}
-article{padding:28px 36px;scroll-margin-top:8px}
-article+article{border-top:1px solid var(--rule)}
-article:target{background:#f1fcf9;outline:2px solid var(--teal);outline-offset:-2px}
-.article-head{gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.article-head h2{font-size:1.35rem}
-.article-head code{font-size:.84rem;color:var(--sub)}
-.action{font-size:.98rem;color:var(--sub);max-width:68ch}
-.action b{color:var(--ink);margin-right:.6em}
+article{padding:26px 30px;scroll-margin-top:18px}
+article+article{margin-top:16px}
+article:target{outline:2px solid var(--blue);outline-offset:-2px}
+.article-head{gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.article-head h2{font-size:1.32rem;margin-right:auto}
+.article-head code{font-size:.82rem;color:var(--sub)}
+.action{padding:14px 16px;font-size:.96rem;color:#30486e;background:#f0f5ff;border-radius:9px}
+.action b{color:#2046a8;margin-right:.6em}
 .locations{margin-top:20px}
-.row{flex-wrap:wrap;gap:5px;padding:10px 12px;background:var(--muted);font-size:.9rem;border-bottom:1px solid #dde6e5}
+.kinds,.composition{width:100%;border-collapse:collapse;font-size:.92rem;margin-bottom:6px}
+.kinds caption{text-align:left;font-weight:600;margin-bottom:10px}
+.kinds th,.kinds td,.composition th,.composition td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--rule)}
+.kinds th:first-child,.composition th:first-child{text-align:left}
+.kinds thead,.composition thead{background:var(--muted);color:var(--sub);font-size:.86rem}
+.kinds tbody td:first-of-type,.composition tbody td:last-child{font-weight:700}
+.kinds~details{border-bottom:1px solid var(--rule)}
+.partial{color:var(--amber);margin-bottom:8px;font-size:.92rem}
+.row{flex-wrap:wrap;gap:5px;padding:12px 14px;background:var(--muted);font-size:.9rem;border-bottom:1px solid var(--rule)}
+.row:first-child{border-radius:8px 8px 0 0}
+.row:last-child{border-radius:0 0 8px 8px;border:0}
+.row:only-child{border-radius:8px}
 .row span{color:var(--sub)}
 .row code{font-weight:600}
 small,.back,.numbers{font-size:.86rem;color:var(--sub)}
-.back{font-weight:600;color:var(--teal);gap:4px;text-decoration:none;padding:6px}
+.back{font-weight:600;color:var(--blue);gap:4px;text-decoration:none;padding:10px 6px;border-radius:6px}
 .back svg{width:1em}
 .numbers{margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
-summary{padding:10px 8px;font-weight:600}
-.profile{width:100%;display:grid;gap:6px;margin:6px 0}
+summary{padding:12px 8px;font-weight:600}
+.profile{width:100%;display:grid;gap:6px;margin:8px 0}
 .metric{gap:10px;display:grid;grid-template-columns:2.5em 1fr minmax(6em,auto) 5em}
 .metric .num{text-align:right}
-meter{width:100%;height:18px;accent-color:var(--teal)}
-meter::-webkit-meter-bar{background:#dce8e7;border:0}
-meter::-webkit-meter-optimum-value{background:var(--teal)}
-.delta{justify-self:end;font-size:.92rem;color:var(--ink);padding-top:4px}
-.clean{padding:32px 36px}.clean h2{margin-bottom:8px;font-size:1.28rem}
+meter{width:100%;height:18px;accent-color:var(--blue)}
+meter::-webkit-meter-bar{background:#dce4f1;border:0}
+meter::-webkit-meter-optimum-value{background:var(--blue)}
+.delta{justify-self:end;font-size:.92rem;color:var(--red);padding-top:4px}
+.clean,.observations{margin-top:18px;padding:30px 36px}.clean h2{margin-bottom:8px;font-size:1.28rem}
 footer{padding:20px 0 36px;color:var(--sub);font-size:.86rem}
-@media(max-width:800px){
-header{grid-template-columns:1fr;gap:14px;padding:22px}
-.balance{padding:12px 22px;gap:3px}
-.workspace{grid-template-columns:100%}
-nav{border-right:none;border-bottom:1px solid var(--rule);padding:16px 0 0}
-nav h2{padding:0 20px 12px}
-nav a{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:12px 20px}
+@media(max-width:850px){
+header{grid-template-columns:1fr;gap:22px;padding:24px}
+.balance{gap:6px}
+.workspace{grid-template-columns:100%;gap:12px}
+nav{padding:16px 8px 6px}
+nav h2{padding:0 14px 10px}
+nav a{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:12px 14px}
 .rank{margin:0;order:2}
 article,.clean{padding:22px}
 }
-@media(max-width:520px){
-body{font-size:15px}
-main,.brand,footer{width:100%}.brand,footer{padding:14px 16px}
-.brand{font-size:.8rem;gap:8px;flex-wrap:wrap}
-.identity{font-size:1rem}.sheet{border-inline:0}
-header,article,.clean{padding:18px 16px}
-.gate{gap:6px;font-size:.87rem}.gate span,.gate b{font-size:.78rem}
-.balance,nav a{padding:12px 16px}
-nav h2{padding-inline:16px}.rank{font-size:.79rem;gap:6px}
-.rule-name{font-size:.92rem}.metric{gap:6px;font-size:.84rem;grid-template-columns:2.3em 1fr auto 4.7em}
-.numbers{flex-wrap:wrap}.article-head code,.row{font-size:.82rem}
+@media(max-width:540px){
+body{font-size:15px;--round:12px}
+main,.brand,footer{width:calc(100% - 24px)}
+.sheet{padding-top:14px}
+.brand{font-size:.77rem;gap:5px;flex-wrap:wrap;padding:12px 0}
+.identity{font-size:1rem;gap:6px}.identity svg{width:29px;height:29px;padding:5px}
+header,article,.clean{padding:18px 14px}
+.gate{gap:5px;font-size:.85rem;padding:9px 7px}.gate span,.gate b{font-size:.76rem}
+.gate b{padding:3px 5px;min-width:4.9em}
+.balance{margin-top:14px}.balance p{font-size:.82rem}
+.rank,.rank b,.rule-name{font-size:.84rem;gap:5px}
+.metric{gap:5px;font-size:.82rem;grid-template-columns:2.2em 1fr auto 4em}
+.numbers{flex-wrap:wrap}.article-head code,.row{font-size:.81rem}
+.kinds,.kinds thead,.composition,.composition thead{font-size:.81rem}
+.kinds th,.kinds td,.composition th,.composition td{padding:9px 4px}
+.row,.action{padding:10px}
 }
 @media print{
 body,.mast,.sheet,nav{background:white;color:black}
 .identity,.brand,.identity svg,strong,.block strong{background:white;color:black}
 main,footer,.brand{width:100%}
-.workspace{display:block}nav,.back{display:none}article,.row{break-inside:avoid}
+.workspace{display:block}nav,.back,.first{display:none}
+article,.row,header{break-inside:avoid;box-shadow:none}
 article:target{outline:none}details::details-content{content-visibility:visible}
 }
 """
@@ -159,9 +190,36 @@ def _location(item, valid):
     )
 
 
-def _article(code, count, details, valid):
-    title, action = GUIDANCE[code]
-    entries = [_location(item, valid) for item in details if item.code == code]
+def _kind_locations(kinds, entries, complete):
+    summary, groups = [], []
+    for kind in sorted(kinds, key=lambda key: (-kinds[key], key)):
+        label, count = _KIND_LABELS[kind], kinds[kind]
+        locations = [_location(item, True) for item in entries if item.kind == kind]
+        shown = len(locations)
+        summary.append(
+            f'<tr><th scope="row">{label}</th><td>{count:,}</td>'
+            f"<td>{shown:,}</td><td>{count - shown:,}</td></tr>"
+        )
+        if shown:
+            groups.append(
+                f'<details data-kind="{kind}"><summary>{label} 위치 {shown:,}건</summary>'
+                f"<ul>{''.join(locations)}</ul></details>"
+            )
+    note = (
+        ""
+        if complete
+        else '<p class="partial">개인정보 검사가 미완료되어 검사한 범위의 건수만 표시합니다.</p>'
+    )
+    return (
+        f'{note}<table class="kinds"><caption>유형별 발생 건수와 위치 수</caption>'
+        '<thead><tr><th scope="col">유형</th><th scope="col">발생</th>'
+        '<th scope="col">위치 표시</th><th scope="col">위치 생략</th></tr></thead>'
+        f"<tbody>{''.join(summary)}</tbody></table>{''.join(groups)}"
+    )
+
+
+def _locations(items, valid):
+    entries = [_location(item, valid) for item in items]
     rows = "<p>표시할 위치가 없습니다. 전체 검사를 다시 실행하세요.</p>"
     if entries:
         rows = f"<ul>{''.join(entries[:3])}</ul>"
@@ -170,13 +228,25 @@ def _article(code, count, details, valid):
             f"<details><summary>나머지 위치 {len(entries) - 3:,}건 보기</summary>"
             f"<ul>{''.join(entries[3:])}</ul></details>"
         )
+    return rows
+
+
+def _article(code, count, details, valid, kinds, pii_complete):
+    title, action = GUIDANCE[code]
+    entries = [item for item in details if item.code == code]
+    if kinds:
+        rows = _kind_locations(kinds, entries, pii_complete)
+    else:
+        rows = _locations(entries, valid)
+    scope = "확인" if kinds and not pii_complete else "전체"
     shown = (
-        f"전체 {count:,}건 중 위치 {len(entries):,}건 표시"
+        f"{scope} {count:,}건 중 위치 {len(entries):,}건 표시"
         if valid
         else f"참고 위치 {len(entries):,}건"
     )
     return (
-        f'<article id="rule-{code}" tabindex="-1"><div class="article-head"><h2>{title}</h2>'
+        f'<article id="rule-{code}" tabindex="-1" aria-labelledby="title-{code}"><div class="article-head">'
+        f'<b class="{severity_for(code)}">{_SEVERITIES[severity_for(code)]}</b><h2 id="title-{code}">{title}</h2>'
         f'<code>{code}</code></div><p class="action"><b>조치</b>{action}</p>'
         f'<div class="locations">{rows}</div><div class="numbers">'
         f"<span>{shown}</span>"
@@ -184,7 +254,7 @@ def _article(code, count, details, valid):
     )
 
 
-def _workspace(counts, details, valid):
+def _workspace(counts, details, valid, pii_counts, pii_complete):
     if not counts:
         if not valid:
             return '<section class="clean"><h2>결과를 확인할 수 없습니다</h2><p>원본 매니페스트로 다시 검사하세요.</p></section>'
@@ -201,7 +271,11 @@ def _workspace(counts, details, valid):
             f'<b class="{severity}">{_SEVERITIES[severity]}</b><span>{counts[code]:,}건</span></span>'
             f'<span class="rule-name">{GUIDANCE[code][0]}</span></a></li>'
         )
-        articles.append(_article(code, counts[code], details, valid))
+        articles.append(
+            _article(
+                code, counts[code], details, valid, pii_counts.get(code), pii_complete
+            )
+        )
     return (
         '<div class="workspace"><nav id="rules" tabindex="-1" aria-label="규칙 목록">'
         f"<h2>규칙별 검토</h2><ul>{''.join(links)}</ul></nav><div>{''.join(articles)}</div></div>"
@@ -210,6 +284,8 @@ def _workspace(counts, details, valid):
 
 def render_gate(report):
     valid, checks, counts, details = project(report)
+    pii_counts = report.get("pii_counts", {}) if valid else {}
+    pii_complete = checks["pii"][1]
     passed = valid and report["status"] == "PASS"
     status = "PASS" if passed else "BLOCK"
     if not valid:
@@ -235,12 +311,13 @@ def render_gate(report):
             f"<span>{coverage}</span><b>{state}</b></li>"
         )
     total = sum(counts.values())
+    scope = "확인" if pii_counts and not pii_complete else "전체"
     if not valid:
         balance = "집계 확인 불가"
     elif total > len(details):
-        balance = f"전체 {total:,}건 · 위치 {len(details):,}건 표시 · 위치 {total - len(details):,}건 생략"
+        balance = f"{scope} {total:,}건 · 위치 {len(details):,}건 표시 · 위치 {total - len(details):,}건 생략"
     elif total:
-        balance = f"규칙 {len(counts)}개 · 전체 {total:,}건 표시"
+        balance = f"규칙 {len(counts)}개 · {scope} {total:,}건 표시"
     else:
         balance = "검사 항목 이상 없음"
     hint = "행과 열은 1부터 셉니다. 민감한 원문은 숨겼습니다." if counts else ""
@@ -259,6 +336,6 @@ def render_gate(report):
 <div class="verdict"><h1>{title}</h1><strong>{status}</strong></div><p class="why">{why}</p>{first}</div>
 <ul aria-label="검사 범위">{"".join(gates)}</ul></header>
 <div class="balance"><b>{balance}</b><p>{hint}</p></div>
-{_workspace(counts, details, valid)}</div></main>
+{_workspace(counts, details, valid, pii_counts, pii_complete)}</div></main>
 <footer>합성 데이터 전용 · 오프라인 검사 기록입니다. {note}</footer>
 </body></html>"""

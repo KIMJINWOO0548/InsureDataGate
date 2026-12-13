@@ -254,19 +254,24 @@ def _normalize_input(text: str) -> str:
 
 
 def verify(manifest_path: Path, *, contract_path: Path | None = None,
-           expected_contract_sha256: str | None = None) -> dict:
+           expected_contract_sha256: str | None = None, include_pii_counts: bool = False) -> dict:
     """Return a deterministic, redacted report; never modify dataset files."""
     return inspect_snapshot(manifest_path, contract_path=contract_path,
-                            expected_contract_sha256=expected_contract_sha256)[0]
+                            expected_contract_sha256=expected_contract_sha256,
+                            include_pii_counts=include_pii_counts)[0]
 
 
 def inspect_snapshot(manifest_path: Path, *, contract_path: Path | None = None,
-                     expected_contract_sha256: str | None = None) -> tuple[dict, V2Snapshot | None]:
-    return _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256)
+                     expected_contract_sha256: str | None = None,
+                     include_pii_counts: bool = False) -> tuple[dict, V2Snapshot | None]:
+    return _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256,
+                             include_pii_counts=include_pii_counts)
 
 
-def _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256, observed=None):
-    explicit_v2 = observed is not None or contract_path is not None or expected_contract_sha256 is not None
+def _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256, observed=None, *,
+                      include_pii_counts=False):
+    explicit_v2 = (include_pii_counts or observed is not None or contract_path is not None
+                   or expected_contract_sha256 is not None)
     raw = None
     manifest = None
     error = None
@@ -279,7 +284,8 @@ def _inspect_snapshot(manifest_path, contract_path, expected_contract_sha256, ob
     except (ValueError, TypeError):
         error = "FILE_READ" if raw is None else "INVALID_JSON"
     if explicit_v2 or (type(manifest) is dict and manifest.get("schema_version") == MANIFEST_V2):
-        return _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256, observed)
+        return _inspect_v2(manifest_path, raw, manifest, error, contract_path,
+                           expected_contract_sha256, observed, include_pii_counts)
     return _verify_loaded(manifest_path, raw, manifest, error), None
 
 
@@ -289,7 +295,8 @@ def local_v2_path(path):
     return not str(path.absolute()).startswith(("\\\\", "//"))
 
 
-def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256, observed):
+def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_contract_sha256,
+                observed, include_pii_counts):
     events = EventCollector()
     if observed is not None and raw is not None:
         observed.remember(manifest_path, raw)
@@ -357,7 +364,9 @@ def _inspect_v2(manifest_path, raw, manifest, error, contract_path, expected_con
     complete_rows = {role: records for role, records in rows.items()
                      if role not in invalid_tables and len(records) == core["counts"][role]}
     check_contract(baseline, columns, complete_rows, events=events)
-    report = events.report(core["manifest_sha256"] if core else None, contract_file.sha256 if contract_file else None)
+    report = events.report(core["manifest_sha256"] if core else None,
+                           contract_file.sha256 if contract_file else None,
+                           include_pii_counts=include_pii_counts)
     if observed is not None:
         observed.pinned = contract_file is not None
         if core:
