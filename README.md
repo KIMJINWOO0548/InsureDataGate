@@ -2,11 +2,27 @@
 
 **합성 보험 AI 평가 데이터셋의 무결성, 개인정보 마스킹, 데이터 계약을 출고 전에 검사하는 오프라인 도구입니다.**
 
-[Windows x64 앱](docs/windows-app.md)에서 매니페스트를 열고, 파일별 검사 결과와 차단 원인을 확인해 새 로컬 보고서로 저장할 수 있습니다. CLI는 두 버전을 비교하고 검사한 파일을 다시 대조한 뒤 허용된 모델 입력만 내보냅니다.
+[Windows 앱 사용법](docs/windows-app.md) · [합성 데이터로 따라 하기](examples/gate-demo/README.md) · [설계서](docs/INSUREDATAGATE_V2_DESIGN.md) · [검증 기록](VALIDATION.md)
 
 [![검증 CI](https://github.com/KIMJINWOO0548/InsureDataGate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KIMJINWOO0548/InsureDataGate/actions/workflows/ci.yml?query=branch%3Amain)
 
-![Windows 앱의 새 검사 화면에서 기준 계약과 별도로 확인한 SHA-256을 입력하고 매니페스트를 여는 흐름](docs/images/workspace-start.png)
+## 12초 데모 · 무엇이 내보내기를 막았을까요?
+
+<a href="docs/media/insuredatagate-stageshow.mp4">
+  <picture>
+    <source media="(max-width: 520px)" srcset="docs/media/insuredatagate-compact.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/insuredatagate-stageshow.png">
+    <img src="docs/media/insuredatagate-stageshow.gif" width="800" alt="합성 사례 30건에서 선택 열 추가는 정보로 표시되고, 접수 경로가 비어 있는 비율이 0%에서 10%로 증가해 출고가 보류됩니다.">
+  </picture>
+</a>
+
+[MP4 영상](docs/media/insuredatagate-stageshow.mp4) · [정지 화면](docs/media/insuredatagate-stageshow.png) · [모바일 요약](docs/media/insuredatagate-compact.png) · [Stageshow 원본](demo/stageshow/GateDemo.tsx) · [재생성 방법](demo/stageshow/REHEARSAL.md)
+
+오프라인으로 보려면 저장소를 내려받고 [demo/stageshow/preview.html](demo/stageshow/preview.html)을 브라우저에서 여세요. 영상을 멈추거나 원하는 시점으로 이동할 수 있고, 아래에 단계별 설명이 있습니다.
+
+영상은 [Stageshow](https://benji.org/stageshow)로 Windows 앱의 검사 과정을 재구성했습니다. `contrast.json`을 기준으로 합성 사례 30건을 검사합니다. 선택 열 추가는 허용되지만, 접수 경로의 NULL 비율이 **10%p 증가**해 내보내기가 차단됩니다. [실제 앱의 검사 결과](docs/images/workspace-spike.png)에서도 같은 수치를 확인할 수 있습니다.
+
+## 주요 기능
 
 - **검사** · 파일의 SHA-256, 출처·검수 선언, 사례와 정답 파일의 분리, 학습·검증·시험 분할의 격리를 확인합니다.
 - **비교** · 사례 자체의 변경과 출처 변경으로 영향을 받는 사례를 분리해 분할별로 보여 줍니다. [검토 화면 설계](replica/20261106-depth/recon.md) · [검증 결과와 한계](replica/20261106-depth/verification.md)
@@ -16,13 +32,16 @@
 
 ## v2 출고 검토
 
-[30건짜리 합성 실습](examples/gate-demo/README.md)으로 시작할 수 있습니다. 같은 후보를 두 기준에 대조합니다. 한 기준에서는 선택 열 추가만 있어 통과하고, 다른 기준에서는 NULL 비율이 0/30에서 3/30으로 10%p 증가해 내보내기가 차단됩니다. Windows ZIP에도 `examples/gate-demo`가 들어 있습니다.
+[실습 폴더](examples/gate-demo/README.md)에서 계약 파일과 해당 SHA-256을 확인하고 [새 검사 화면](docs/images/workspace-start.png)에서 `manifest.json`을 엽니다. 두 번째 기준으로 바꿀 때는 **새 검사**를 눌러 계약과 해시를 모두 교체합니다. Windows ZIP에도 같은 실습이 들어 있습니다.
 
-![Windows 앱에서 NULL 급증으로 보류된 사례와 기준 및 후보의 비율 비교](docs/images/workspace-spike.png)
+| 계약 | 기준 NULL | 후보 NULL | 증가 폭 | 실제 앱 화면 |
+|---|---:|---:|---:|---|
+| `contract.json` | 2 / 30 | 3 / 30 | 약 3.33%p | [PASS · 선택 열 추가](docs/images/workspace-pass.png) |
+| `contrast.json` | 0 / 30 | 3 / 30 | 10%p | [BLOCK · NULL 비율 급증](docs/images/workspace-spike.png) |
 
-- **차단 원인 확인** · [Windows 앱](docs/windows-app.md)에서 한국어 규칙명을 검색하고, `Ctrl+I`로 개인정보 유형별 탐지 수와 남은 위치를 확인합니다. [모바일 보고서](docs/images/gate-types-detail.png)에서는 위치를 펼쳐 마스킹 토큰과 행을 확인할 수 있습니다.
+- **차단 원인 확인** · [Windows 앱](docs/windows-app.md)에서 한국어 규칙명을 검색합니다. 개인정보 탐지 집계가 있으면 `Ctrl+I`로 유형별 건수와 기록된 위치를 확인합니다. [모바일 보고서](docs/images/gate-types-detail.png)에서는 위치를 펼쳐 마스킹 토큰과 행을 볼 수 있습니다.
 - **진단 범위** · 무결성, 개인정보 보호, 데이터 계약의 검사 상태를 구분합니다. 최대 200건의 위치만 표시해도 전체 발생 건수를 유지합니다. v2 보고서에는 원문·데이터셋 ID·파일 경로를 표시하지 않습니다.
-- **재검사 비교** · 같은 계약으로 `F5`를 누른 뒤 `Ctrl+D`로 직전 검사와 비교합니다. [유형별 집계](docs/PII_BREAKDOWN.md)는 전체 300건이 그대로여도 이메일이 사라지고 휴대전화번호가 새로 나타난 변화를 보여 줍니다. [Windows 화면](docs/images/workspace-types.png) · [두 릴리스 비교 명령](docs/GATE_RECHECK.md) · [모바일 비교 화면](docs/images/gate-types-mobile.png)
+- **재검사 비교** · 같은 매니페스트와 계약으로 `F5`를 누른 뒤 `Ctrl+D`로 직전 검사와 비교합니다. 별도의 [개인정보 실습 화면](docs/images/workspace-types.png)에서는 총 300건을 유지하면서 이메일이 사라지고 휴대전화번호가 새로 나타납니다. [유형별 집계](docs/PII_BREAKDOWN.md) · [두 릴리스 비교 명령](docs/GATE_RECHECK.md) · [모바일 비교 화면](docs/images/gate-types-mobile.png)
 - **실행 범위** · v2는 `check`, `compare-gates`, `export-inputs`에서 사용합니다. 기존 `compare`, `review`와 `insurance-demo-v2` 예제는 v1 매니페스트용입니다. [v2 설계](docs/INSUREDATAGATE_V2_DESIGN.md)와 [검토 흐름과 통과 조건](docs/V2_RELEASE_REVIEW.md)에 제한 사항을 기록했습니다.
 
 ## 빠른 시작

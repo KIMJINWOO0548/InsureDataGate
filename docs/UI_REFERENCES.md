@@ -4,6 +4,10 @@
 
 검토자는 검사를 준비하고, 출고 가능 여부와 차단 사유를 확인하고, 수정한 후보를 다시 검사한다. [Linear의 디자인 변경 기록](https://linear.app/now/behind-the-latest-design-refresh)에서 현재 작업의 위치와 사용할 수 있는 동작을 분명히 하는 원칙을 참고했다. 아래 화면은 합성 입력을 사용한 Windows WPF 컨트롤과 Chrome의 렌더링이다.
 
+[계약을 입력한 실제 화면](images/workspace-contract.png)에서는 공개 실습 해시 64자가 한 줄에 들어간다. 입력 중의 ‘형식 확인됨’과 검사 후의 [PASS](images/workspace-pass.png)를 구분한다. 드롭 영역은 매니페스트만 안내하며 판정 필터와 상단 요약에서 ‘경고’로 용어를 통일했다.
+
+[Stageshow 미리보기](../demo/stageshow/preview.html)는 같은 실습의 차단 사유를 설명하는 별도 애니메이션이다. 저장소를 내려받은 뒤 해당 HTML 파일을 열어 재생한다. [정지 화면](media/insuredatagate-stageshow.png)의 30개 칸은 건수만 나타낸다. 색을 칠한 세 칸의 위치는 실제 행 번호와 무관하다.
+
 | 작업 | 확인한 문제 | 적용과 확인 |
 |---|---|---|
 | 검사 준비 | [기존 화면](images/workspace-before.png)에 대기 문구가 네 번 나오고 내보내기가 비활성 상태로 보였다. | [새 검사](images/workspace-start.png)에는 계약, 해시, 매니페스트 순으로 입력을 배치했다. 작은 창에서도 합성 전용 경고를 유지한다. 해시는 입력 형식과 실제 대조 결과를 구분한다. |

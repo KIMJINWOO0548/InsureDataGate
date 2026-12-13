@@ -1,5 +1,12 @@
 # Verification record
 
+## Stageshow demo and Windows copy
+
+The [demo rehearsal](demo/stageshow/REHEARSAL.md) records how to reproduce the animation, its playback checks and the remaining Stageshow layout and timing warnings. The [Windows screenshots](docs/UI_REFERENCES.md) use real WPF controls. The demo reconstructs the contrast fixture using synthetic values and does not invoke the checker.
+
+- The WPF checks first caught ambiguous JSON drop instructions, then a wrapped SHA-256 suffix. The updated workspace passed with CLI-generated demo reports and a public example pin. The local x64 build used cached .NET Desktop 10.0.15. Its window opened and closed normally. The bundled CLI exported 30 records for PASS and refused export for the NULL spike.
+- Media checks first failed on missing artifacts, links, contract switch instructions and player. The renderer caught cropped labels on the first storyboard. The revised sources passed TypeScript and Biome checks. The Python regression tests verify the guide pins, local links, media headers and offline player defaults. FFprobe and Chrome verify decoding and playback separately.
+
 ## v2 Windows inspection and PII breakdown
 
 See the [before and after screens](docs/UI_REFERENCES.md), [review workflow](docs/windows-app.md) and [counting rules](docs/PII_BREAKDOWN.md). These checks used synthetic data. The application code is at [bdaa147](https://github.com/KIMJINWOO0548/InsureDataGate/commit/bdaa1478d7e7f3ac16f7b1f30ee7b3c5356a4875).
