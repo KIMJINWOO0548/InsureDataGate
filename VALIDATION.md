@@ -1,5 +1,19 @@
 # Verification record
 
+## v2 Windows inspection and PII breakdown
+
+See the [before and after screens](docs/UI_REFERENCES.md), [review workflow](docs/windows-app.md) and [counting rules](docs/PII_BREAKDOWN.md). These checks used synthetic data. The application code is at [bdaa147](https://github.com/KIMJINWOO0548/InsureDataGate/commit/bdaa1478d7e7f3ac16f7b1f30ee7b3c5356a4875).
+
+| Check | Evidence |
+|---|---|
+| Failing tests first | The original reports could not distinguish equal totals when the detected PII type changed. New tests also reproduced missing type details beyond 200 locations, unsupported JSON shapes, stale PASS headings, clipped coverage at 150%, hidden NULL counts and a wrapped action and type name at 320 pixels. |
+| Windows | The .NET parser and WPF control tests passed. The latter used CLI-generated PASS, incorrect pin and NULL spike reports. At 1120 × 700 the NULL comparison shows both counts and the suggested action without scrolling. At 630 × 365 with large text the coverage summary wraps. The tests exercise control events and rendered content, not an end-to-end screen reader or native dialog session. |
+| Browser | Chrome 158.0.8127.108 passed 24 synthetic page and viewport checks, including keyboard disclosure, no external requests and 320, 375 and 1280 pixel widths. The [smallest comparison](docs/images/gate-types-mobile.png) keeps the action and phone label on one line. |
+| Python | Local Windows ran `python -m unittest discover -s tests -v` in 504.487 s. 295 passed and 15 real-link checks skipped because this account cannot create symlinks. |
+| Static checks | Ruff lint passed on the 14 changed Python files. Four existing files still need broader formatting changes (`check_distribution.py`, `cli.py`, `reporting.py` and `validator.py`). The repository-wide Ruff check still has outstanding findings. Actionlint and Git whitespace checks passed. |
+| Lighthouse | A single Lighthouse 13.6.0 run on the synthetic PII change page served on loopback scored 100 for accessibility and 83 for performance. LCP 1.07 s, CLS 0, total blocking time 691 ms. Other local checks ran concurrently. These are observations of one HTML page, not a desktop accessibility audit. |
+| GitHub Actions | [Verify #48](https://github.com/KIMJINWOO0548/InsureDataGate/actions/runs/49115834972) passed all seven jobs on this code. Windows Python 3.12 ran all 310 tests without skips and passed both .NET checks. Ubuntu covered Python 3.11–3.14, the isolated package and the Chromium tests. |
+
 ## v2 rechecks and comparison
 
 The [recheck guide](docs/GATE_RECHECK.md) covers the Windows session and the two-manifest CLI. The code checkpoint on `main` is [b682398](https://github.com/KIMJINWOO0548/InsureDataGate/commit/b682398ee8736a742bb4af60bdfca36b6134a20f). Only synthetic fixtures were used.

@@ -1,10 +1,12 @@
 # InsureDataGate
 
-**합성 AI 평가 데이터셋을 공개하기 전에 파일, 출처 선언, 정답 분리, 버전 차이를 검사하는 오프라인 도구입니다.**
+**합성 보험 AI 평가 데이터셋의 무결성, 개인정보 마스킹, 데이터 계약을 출고 전에 검사하는 오프라인 도구입니다.**
 
 [Windows x64 앱](docs/windows-app.md)에서 매니페스트를 열고, 파일별 검사 결과와 차단 원인을 확인해 새 로컬 보고서로 저장할 수 있습니다. CLI는 두 버전을 비교하고 검사한 파일을 다시 대조한 뒤 허용된 모델 입력만 내보냅니다.
 
 [![검증 CI](https://github.com/KIMJINWOO0548/InsureDataGate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KIMJINWOO0548/InsureDataGate/actions/workflows/ci.yml?query=branch%3Amain)
+
+![Windows 앱의 새 검사 화면에서 기준 계약과 별도로 확인한 SHA-256을 입력하고 매니페스트를 여는 흐름](docs/images/workspace-start.png)
 
 - **검사** · 파일의 SHA-256, 출처·검수 선언, 사례와 정답 파일의 분리, 학습·검증·시험 분할의 격리를 확인합니다.
 - **비교** · 사례 자체의 변경과 출처 변경으로 영향을 받는 사례를 분리해 분할별로 보여 줍니다. [검토 화면 설계](replica/20261106-depth/recon.md) · [검증 결과와 한계](replica/20261106-depth/verification.md)
@@ -16,11 +18,11 @@
 
 [30건짜리 합성 실습](examples/gate-demo/README.md)으로 시작할 수 있습니다. 같은 후보를 두 기준에 대조합니다. 한 기준에서는 선택 열 추가만 있어 통과하고, 다른 기준에서는 NULL 비율이 0/30에서 3/30으로 10%p 증가해 내보내기가 차단됩니다. Windows ZIP에도 `examples/gate-demo`가 들어 있습니다.
 
-![NULL 비율 급증을 기준과 후보의 분수로 대조하는 v2 오프라인 보고서](docs/images/gate-review.png)
+![Windows 앱에서 NULL 급증으로 보류된 사례와 기준 및 후보의 비율 비교](docs/images/workspace-spike.png)
 
-- **차단 원인 확인** · [Windows 앱](docs/windows-app.md)에서는 검사별 필터, 규칙·위치·개인정보 유형 검색과 F5 재검사를 사용합니다. [모바일 보고서](docs/images/gate-review-mobile.png)에서는 판정 아래의 링크로 첫 조치에 바로 이동합니다.
+- **차단 원인 확인** · [Windows 앱](docs/windows-app.md)에서 한국어 규칙명을 검색하고, `Ctrl+I`로 개인정보 유형별 탐지 수와 남은 위치를 확인합니다. [모바일 보고서](docs/images/gate-types-detail.png)에서는 위치를 펼쳐 마스킹 토큰과 행을 확인할 수 있습니다.
 - **진단 범위** · 무결성, 개인정보 보호, 데이터 계약의 검사 상태를 구분합니다. 최대 200건의 위치만 표시해도 전체 발생 건수를 유지합니다. v2 보고서에는 원문·데이터셋 ID·파일 경로를 표시하지 않습니다.
-- **재검사 비교** · 같은 계약으로 다시 검사하면 Windows의 `Ctrl+D`에서 직전 검사와 달라진 규칙을 확인할 수 있습니다. 두 릴리스의 파일이 따로 있으면 [`compare-gates` 사용법](docs/GATE_RECHECK.md)을 따르세요. [비교 화면](docs/images/gate-comparison.png)과 [모바일 화면](docs/images/gate-comparison-mobile.png)에서 차단 건수가 그대로인 채 사유가 바뀐 사례를 볼 수 있습니다.
+- **재검사 비교** · 같은 계약으로 `F5`를 누른 뒤 `Ctrl+D`로 직전 검사와 비교합니다. [유형별 집계](docs/PII_BREAKDOWN.md)는 전체 300건이 그대로여도 이메일이 사라지고 휴대전화번호가 새로 나타난 변화를 보여 줍니다. [Windows 화면](docs/images/workspace-types.png) · [두 릴리스 비교 명령](docs/GATE_RECHECK.md) · [모바일 비교 화면](docs/images/gate-types-mobile.png)
 - **실행 범위** · v2는 `check`, `compare-gates`, `export-inputs`에서 사용합니다. 기존 `compare`, `review`와 `insurance-demo-v2` 예제는 v1 매니페스트용입니다. [v2 설계](docs/INSUREDATAGATE_V2_DESIGN.md)와 [검토 흐름과 통과 조건](docs/V2_RELEASE_REVIEW.md)에 제한 사항을 기록했습니다.
 
 ## 빠른 시작

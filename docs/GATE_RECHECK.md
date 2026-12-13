@@ -13,7 +13,7 @@
 ## 명령과 판정
 
 ```text
-insuredatagate compare-gates BASELINE CANDIDATE --contract CONTRACT --contract-sha256 PIN [--json] [--report NEW_JSON | --html NEW_HTML]
+insuredatagate compare-gates BASELINE CANDIDATE --contract CONTRACT --contract-sha256 PIN [--json] [--pii-breakdown] [--report NEW_JSON | --html NEW_HTML]
 ```
 
 두 릴리스가 모두 로컬 검사를 통과하면 `PASS/0`이다. 한쪽이라도 차단되거나 공통 기준을 확인할 수 없으면 `BLOCK/1`이다. 따라서 기준이 차단되고 후보가 통과한 경우에도 쌍 전체의 판정은 BLOCK이다. 후보만 출고 판정하려면 같은 계약으로 `check`를 실행한다. 필수 인수 누락, 잘못된 출력 경로, 기존 파일과 충돌하는 쓰기는 `2`다.
@@ -26,6 +26,8 @@ insuredatagate compare-gates BASELINE CANDIDATE --contract CONTRACT --contract-s
 | `reason` | 비교를 제한하는 대표 사유 또는 `null` |
 | `baseline`, `candidate` | 각 실행의 상태, 세 게이트의 상태와 검사 완료 여부, 관찰한 전체 규칙 건수. 스냅샷 변경 시 두 값 모두 `null` |
 | `rows` | 규칙 코드, 게이트, 심각도, 전후 횟수, 후보에서 기준을 뺀 증감, 변화 분류. 계산을 보류한 행은 수치 대신 `null`을 쓴다. |
+
+JSON에 개인정보 유형까지 포함하려면 `--pii-breakdown`을 추가한다. [유형별 집계](PII_BREAKDOWN.md)에는 200건을 넘어 위치가 생략된 탐지도 포함된다. 텍스트와 HTML에는 이 옵션 없이도 유형이 표시된다.
 
 ## 합성 데모로 확인하기
 
@@ -44,17 +46,18 @@ python -m insuredatagate compare-gates $manifest $manifest --contract "$demo/con
 | 상황 | 결과 해석 | 다음 조치 |
 |---|---|---|
 | `NEW`, `INCREASED` | 새로 검출되거나 건수가 늘어난 규칙 | 후보의 개별 검사에서 위치와 조치를 확인한다. |
+| `MIX_CHANGED` | 한 규칙의 총건수가 같지만 유형별 발생 건수가 달라짐 | 유형별 표에서 새로 나타난 유형을 확인하고 후보 위치를 검토한다. |
 | `ABSENT`, `DECREASED`, `UNCHANGED` | 이번에 검출되지 않거나 건수가 줄거나 유지됨 | 동일한 행의 상태는 별도로 검토한다. |
 | `INCOMPLETE_COVERAGE` | 읽기 실패나 형식 오류 등으로 일부 검사가 생략됨 | 원인 규칙을 보고 먼저 검사 범위를 복구한다. 예를 들어 해시 불일치로 출처 디코딩을 건너뛰면 기존 인코딩 오류의 증감을 보류한다. |
 | `PROFILE_CHANGED` | 열 구성이나 표본 조건으로 NULL 비교가 제한됨 | 두 개별 보고서에서 해당 열의 표본 수와 NULL 건수를 확인한다. |
 | `CONTRACT_UNVERIFIED` | 공통 계약을 검증할 수 없어 증감 행이 없음 | 별도로 검토한 해시와 두 매니페스트의 데이터셋 일치를 확인한다. |
 | `SNAPSHOT_CHANGED` | 재확인할 때 파일이 달라졌거나 읽을 수 없음 | 변경 작업을 마치고 두 입력을 새로 검사한다. |
 
-![전체 차단 건수는 같지만 개인정보 미마스킹에서 작성자와 검토자 동일로 사유가 바뀐 비교 보고서](images/gate-comparison.png)
+![미마스킹 300건이 유지된 상태에서 휴대전화번호와 이메일이 바뀐 비교 보고서](images/gate-types-change.png)
 
-[모바일 화면](images/gate-comparison-mobile.png) · [Windows에서 F5로 재검사](windows-app.md)
+[모바일 화면](images/gate-types-mobile.png) · [Windows에서 F5로 재검사](windows-app.md)
 
-![Windows 재검사 비교에서 전체 203건이 유지됐지만 신규 마스크 위반과 미검출 규칙이 나뉜 화면](images/gate-recheck.png)
+![Windows 재검사 비교에서 전체 300건과 두 유형의 변화를 따로 표시한 화면](images/workspace-types.png)
 
 ## 검토 화면과 검증 순서
 
@@ -72,6 +75,8 @@ python -m insuredatagate compare-gates $manifest $manifest --contract "$demo/con
 | 해당 정책에서 검출하지 않을 경계 입력과 정확한 마스크 | 총 45개 입력에 이벤트 없음 |
 
 검출하지 않을 표본에는 정책에서 지원하지 않는 표현도 들어 있다. 이 표는 정책 회귀를 판단하는 기준이다. 운영 데이터에 대한 정확도나 모든 금융 식별자의 탐지율을 추정할 수 없다. 마스킹을 요구하는 열은 계약에 유형을 선언하고, 저장 전후에 원문이 남지 않았는지 별도로 검토한다.
+
+별도의 [계좌번호 문맥 테스트](../tests/test_pii_context.py)는 명시적인 계좌 라벨 바로 뒤에 공백으로 구분된 숫자가 올 때 차단되는지 검사한다. 금액과 날짜를 숫자 그룹으로 잘못 합치지 않는지, 이미 성립한 후보 뒤에 금액이나 날짜가 붙어도 탐지를 유지하는지 함께 확인한다.
 
 ## 단계별 통과 기준
 
